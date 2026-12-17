@@ -167,19 +167,34 @@ export function createSpotifyClient({
     },
 
     /**
-     * Plays the whole playlist from its first song: shuffle and repeat OFF
-     * (the order is already shuffled in our database - Spotify must not reshuffle).
-     * The device is made active first: Spotify can refuse the shuffle / repeat
-     * settings for a device that is not the active one yet.
+     * Plays the whole playlist from its first song, shuffle and repeat OFF.
+     *
+     * Only the final "play" is essential. Making the device active first, and
+     * turning shuffle / repeat off, are best effort: some devices (smart
+     * speakers, for example) refuse those commands with a 403, and the game
+     * works anyway - rounds follow whatever song is detected, not the order.
+     * Returns the names of the things that could not be set.
      */
     async startPlaylist(deviceId, playlistId) {
-      await request('PUT', '/me/player', { json: { device_ids: [deviceId], play: false } })
-      await request('PUT', '/me/player/shuffle', { query: { state: 'false', device_id: deviceId } })
-      await request('PUT', '/me/player/repeat', { query: { state: 'off', device_id: deviceId } })
+      const notSet = []
+      const bestEffort = async (name, run) => {
+        try {
+          await run()
+        } catch (err) {
+          console.error(`spotify: could not ${name}: ${err.status} ${err.reason ?? ''} ${err.message}`)
+          notSet.push(name)
+        }
+      }
+
+      await bestEffort('activate the device', () => request('PUT', '/me/player', { json: { device_ids: [deviceId], play: false } }))
+      await bestEffort('turn shuffle off', () => request('PUT', '/me/player/shuffle', { query: { state: 'false', device_id: deviceId } }))
+      await bestEffort('turn repeat off', () => request('PUT', '/me/player/repeat', { query: { state: 'off', device_id: deviceId } }))
+
       await request('PUT', '/me/player/play', {
         query: { device_id: deviceId },
         json: { context_uri: `spotify:playlist:${playlistId}`, offset: { position: 0 } },
       })
+      return { notSet }
     },
 
     /** Skips to the next song of the playlist. */

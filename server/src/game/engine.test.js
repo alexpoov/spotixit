@@ -102,6 +102,14 @@ test('the Host starts the music on a device; others cannot; it needs a reachable
     assert.match(refused.body.error, /Open Spotify/)
     assert.equal((await t.state('A')).game.phase, 'setup') // nothing changed
 
+    // a 403 is NOT automatically "no Premium": Spotify's own words are shown
+    t.spotify.startError = new SpotifyApiError(403, 'Player command failed: Restriction violated', { reason: 'UNKNOWN' })
+    const restricted = await t.call('POST', '/api/game/start', { token: t.players.H.token, body: { deviceId: 'dev1' } })
+    assert.equal(restricted.status, 409)
+    assert.match(restricted.body.error, /Restriction violated/)
+    t.spotify.startError = new SpotifyApiError(403, 'Premium required', { reason: 'PREMIUM_REQUIRED' })
+    assert.match((await t.call('POST', '/api/game/start', { token: t.players.H.token, body: { deviceId: 'dev1' } })).body.error, /Premium/)
+
     t.spotify.startError = null
     assert.equal((await t.call('POST', '/api/game/start', { token: t.players.H.token, body: { deviceId: 'dev1' } })).status, 200)
     assert.deepEqual(t.spotify.calls.at(-1), ['startPlaylist', 'dev1', 'PL'])

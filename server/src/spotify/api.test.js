@@ -123,6 +123,18 @@ test('startPlaylist activates the device, turns shuffle and repeat off, then pla
   assert.deepEqual(JSON.parse(calls[3].init.body), { context_uri: 'spotify:playlist:PL', offset: { position: 0 } })
 })
 
+test('startPlaylist still plays when the device refuses shuffle / repeat / activation', async () => {
+  const refuse = { status: 403, body: { error: { message: 'Player command failed: Restriction violated', reason: 'UNKNOWN' } } }
+  const { client, calls } = setup([refuse, refuse, refuse, { status: 204 }])
+  const result = await client.startPlaylist('dev1', 'PL')
+  assert.deepEqual(calls.map((c) => c.url.pathname).at(-1), '/v1/me/player/play')
+  assert.deepEqual(result.notSet, ['activate the device', 'turn shuffle off', 'turn repeat off'])
+
+  // ...but if "play" itself is refused, that is an error
+  const { client: c2 } = setup([refuse, refuse, refuse, refuse])
+  await assert.rejects(c2.startPlaylist('dev1', 'PL'), (e) => e.status === 403)
+})
+
 test('getNowPlaying maps the answer, and 204 means nothing is playing', async () => {
   const { client } = setup([
     { status: 200, body: { is_playing: true, progress_ms: 5000, item: { id: 't1', uri: 'spotify:track:t1', duration_ms: 180000 }, device: { id: 'd' }, context: { uri: 'spotify:playlist:PL' } } },

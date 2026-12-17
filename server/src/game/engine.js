@@ -146,13 +146,17 @@ export function createEngine({
     try {
       await getSpotify(room.host_spotify_id).startPlaylist(deviceId, room.playlist_id)
     } catch (err) {
-      if (err instanceof SpotifyApiError && (err.reason === 'NO_ACTIVE_DEVICE' || err.status === 404)) {
+      if (!(err instanceof SpotifyApiError)) throw err
+      // Always log the real reason: the friendly message below is only our interpretation of it.
+      console.error(`could not start the music: ${err.status} ${err.reason ?? ''} ${err.message}`)
+      if (err.reason === 'NO_ACTIVE_DEVICE' || err.status === 404) {
         throw new HttpError(409, 'Spotify cannot reach that device. Open Spotify on it, play anything for a second, and try again.')
       }
-      if (err instanceof SpotifyApiError && err.status === 403) {
-        throw new HttpError(403, 'Spotify refused to play: a Premium account is needed for this.')
+      if (err.reason === 'PREMIUM_REQUIRED') {
+        throw new HttpError(409, 'Spotify says a Premium account is needed to control playback.')
       }
-      throw err
+      // Any other refusal: show Spotify's own words, so we know what is really wrong.
+      throw new HttpError(409, `Spotify refused to start the music: ${err.message}${err.reason ? ` (${err.reason})` : ''}`)
     }
 
     q.startPlayback.run(deviceId, now(), roomId)
