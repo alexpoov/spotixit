@@ -13,6 +13,8 @@
 // SECRETS: while a round is being voted on, nothing here says who added the
 // song. That information appears only in `game.reveal`, after voting is closed.
 
+import { loadAwards } from './awards.js'
+
 export function buildRoomState(db, config, roomId, isOnline = () => false, viewerId = null, now = Date.now()) {
   const room = db.prepare('SELECT * FROM rooms WHERE id = ?').get(roomId)
   if (!room) return null
@@ -84,6 +86,7 @@ function buildGame(db, room, now) {
     standing,
     round: null,
     reveal: null,
+    awards: room.status === 'finished' ? loadAwards(db, room.id) : null,
   }
 
   if (open) {

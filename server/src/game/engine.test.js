@@ -329,6 +329,8 @@ test('the game finishes after the last song has ended', async () => {
     assert.equal(s.game.standing.length, 3)
     // everybody guessed right every time: the author gets 0, the two guessers 2 each. Over 3 rounds each player guessed twice = 4 points.
     assert.ok(s.game.standing.every((p) => p.points === 4))
+    assert.ok(s.game.awards) // awards are sent with the finished game (none here: everybody was equally good)
+    assert.deepEqual(s.game.awards.bestGuesser, [])
   } finally { t.close() }
 })
 

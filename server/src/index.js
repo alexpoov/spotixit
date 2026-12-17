@@ -7,10 +7,13 @@ import './loadEnv.js' // MUST stay the first import: it fills process.env from .
 import { loadConfig } from './config.js'
 import { getDb } from './db/index.js'
 import { createApp } from './app.js'
+import { startCleanup } from './cleanup.js'
 
 const config = loadConfig() // stops here with a clear message if .env is incomplete
-const { app, engine } = createApp({ db: getDb(), config })
+const db = getDb()
+const { app, engine, hub } = createApp({ db, config })
 engine.resumeAll() // after a restart, carry on with the games that were being played
+startCleanup(db, hub) // delete what has been idle for 24 hours
 
 // We listen only on 127.0.0.1: nginx runs on the same machine and is the only
 // one that should talk to us.
