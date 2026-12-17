@@ -1,0 +1,187 @@
+// server/src/routes/playlist.test.js
+// Creating the playlist, with a fake Spotify that records what it is asked to do.
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { randomBytes } from 'node:crypto'
+import sharp from 'sharp'
+import { openDatabase } from '../db/index.js'
+import { loadConfig } from '../config.js'
+import { createApp } from '../app.js'
+import { createHostSession, HOST_COOKIE } from '../auth/hostSession.js'
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'spotixit-'))
+const coversDir = path.join(tmp, 'covers')
+fs.mkdirSync(coversDir)
+await sharp({ create: { width: 300, height: 300, channels: 3, background: '#468' } }).jpeg().toFile(path.join(coversDir, 'blue.jpg'))
+const namesFile = path.join(tmp, 'names.txt')
+fs.writeFileSync(namesFile, 'Dice Name One\n')
+
+const config = loadConfig({
+  SPOTIFY_CLIENT_ID: 'cid', SPOTIFY_CLIENT_SECRET: 's', SPOTIFY_REDIRECT_URI: 'http://127.0.0.1:3000/cb',
+  TOKEN_ENCRYPTION_KEY: randomBytes(32).toString('hex'), AVATARS_DIR: '/nonexistent', MIN_PLAYERS: '2',
+  COVERS_DIR: coversDir, NAMES_FILE: namesFile,
+})
+
+const track = (id) => ({ trackId: id, uri: `spotify:track:${id}`, title: `Song ${id}`, artist: 'A', albumArt: null, durationMs: 1000 })
+const ids = ['a', 'b', 'c', 'd', 'e', 'f']
+
+/** Two players, 3 songs each, everybody locked (unless `lockAll` is false). */
+async function start({ lockAll = true, failure = {}, roomExtra = {} } = {}) {
+  const db = openDatabase(':memory:')
+  db.prepare('INSERT INTO spotify_accounts VALUES (?, ?, ?, ?, ?)').run('host1', 'Host One', 'x', 'y', 0)
+  const hostCookie = `${HOST_COOKIE}=${createHostSession(db, 'host1')}`
+
+  const log = [] // what the fake Spotify was asked to do, in order
+  let created = 0
+  const fakes = {
+    searchTracks: async () => ids.map(track),
+    createPlaylist: async (name, description) => {
+      log.push(['createPlaylist', name, description])
+      if (failure.createPlaylist) throw new Error('boom')
+      created++
+      return { id: `PL${created}`, url: `https://open.spotify.com/playlist/PL${created}`, uri: `spotify:playlist:PL${created}` }
+    },
+    setItems: async (id, uris) => {
+      log.push(['setItems', id, uris])
+      if (failure.setItems) { failure.setItems = false; throw new Error('boom') } // fails once
+    },
+    uploadCover: async (id, jpeg) => {
+      log.push(['uploadCover', id, jpeg.length])
+      if (failure.cover) throw new Error('cover boom')
+    },
+  }
+  const { app } = createApp({ db, config, getSpotify: () => fakes })
+  const server = await new Promise((resolve) => { const s = app.listen(0, '127.0.0.1', () => resolve(s)) })
+  const base = `http://127.0.0.1:${server.address().port}`
+  async function call(method, path, { body, token, cookie } = {}) {
+    const headers = { 'Content-Type': 'application/json' }
+    if (token) headers.Authorization = `Bearer ${token}`
+    if (cookie) headers.Cookie = cookie
+    const res = await fetch(base + path, { method, headers, body: body ? JSON.stringify(body) : undefined })
+    const type = res.headers.get('content-type') ?? ''
+    return { status: res.status, type, body: type.includes('json') ? await res.json() : Buffer.from(await res.arrayBuffer()) }
+  }
+
+  const host = (await call('POST', '/api/rooms', { cookie: hostCookie, body: { songsPerPlayer: 3, nickname: 'Host', ...roomExtra } })).body
+  const ann = (await call('POST', '/api/rooms/join', { body: { code: host.state.code, nickname: 'Ann' } })).body
+  await call('POST', '/api/rooms/start', { token: host.token })
+  await call('GET', '/api/songs/search?q=hello', { token: host.token }) // fills the track memory
+  for (const [player, mine] of [[host, ids.slice(0, 3)], [ann, ids.slice(3)]]) {
+    for (const id of mine) await call('POST', '/api/songs', { token: player.token, body: { trackId: id } })
+    if (lockAll) await call('POST', '/api/songs/lock', { token: player.token })
+  }
+  return { db, call, host, ann, hostCookie, log, close: () => { server.closeAllConnections(); server.close() } }
+}
+
+test('the dice and the cover list work', async () => {
+  const t = await start()
+  try {
+    assert.equal((await t.call('GET', '/api/playlist/names/random')).body.name, 'Dice Name One')
+    assert.deepEqual((await t.call('GET', '/api/playlist/covers')).body.covers, ['blue.jpg'])
+  } finally { t.close() }
+})
+
+test('cover preview: needs the host login, returns a JPEG, refuses unknown files', async () => {
+  const t = await start()
+  try {
+    assert.equal((await t.call('GET', '/api/playlist/covers/preview?title=Hi')).status, 401)
+    const ok = await t.call('GET', '/api/playlist/covers/preview?title=Hi&file=blue.jpg', { cookie: t.hostCookie })
+    assert.equal(ok.status, 200)
+    assert.match(ok.type, /image\/jpeg/)
+    assert.equal((await sharp(ok.body).metadata()).width, 640)
+    assert.equal((await t.call('GET', '/api/playlist/covers/preview?file=../x.jpg', { cookie: t.hostCookie })).status, 404)
+    assert.equal((await t.call('GET', '/api/playlist/covers/preview', { cookie: t.hostCookie })).status, 200) // generated background
+  } finally { t.close() }
+})
+
+test('creating a room validates the cover and falls back to a random name', async () => {
+  const bad = await start({ roomExtra: {} })
+  try {
+    const hostCookie = bad.hostCookie
+    const r = await bad.call('POST', '/api/rooms', { cookie: hostCookie, body: { songsPerPlayer: 3, nickname: 'H', coverFile: '../../etc/passwd' } })
+    assert.equal(r.status, 400)
+    const ok = await bad.call('POST', '/api/rooms', { cookie: hostCookie, body: { songsPerPlayer: 3, nickname: 'H' } })
+    assert.equal(ok.body.state.settings.playlistName, 'Dice Name One') // random name, since none was typed
+    const named = await bad.call('POST', '/api/rooms', { cookie: hostCookie, body: { songsPerPlayer: 3, nickname: 'H', playlistName: '  My Mix  ' } })
+    assert.equal(named.body.state.settings.playlistName, 'My Mix')
+  } finally { bad.close() }
+})
+
+test('create: shuffles once, makes the playlist with all songs, uploads the cover, moves on', async () => {
+  const t = await start({ roomExtra: { playlistName: 'Friday Mix', coverFile: 'blue.jpg' } })
+  try {
+    const res = await t.call('POST', '/api/playlist/create', { token: t.host.token })
+    assert.equal(res.status, 200)
+    assert.equal(res.body.playlistUrl, 'https://open.spotify.com/playlist/PL1')
+    assert.equal(res.body.coverUploaded, true)
+
+    assert.deepEqual(t.log.map((l) => l[0]), ['createPlaylist', 'setItems', 'uploadCover'])
+    assert.equal(t.log[0][1], 'Friday Mix')
+
+    // all 6 songs, each exactly once, in the order that was saved as `position`
+    const sent = t.log[1][2]
+    assert.deepEqual([...sent].sort(), ids.map((i) => `spotify:track:${i}`))
+    const saved = t.db.prepare('SELECT uri FROM songs ORDER BY position').all().map((r) => r.uri)
+    assert.deepEqual(sent, saved)
+
+    const state = (await t.call('GET', '/api/rooms/me', { token: t.host.token })).body.state
+    assert.equal(state.status, 'playing')
+    assert.equal(state.playlistUrl, 'https://open.spotify.com/playlist/PL1')
+
+    // it is over: cannot be created again, and songs can no longer change
+    assert.equal((await t.call('POST', '/api/playlist/create', { token: t.host.token })).status, 409)
+    assert.equal((await t.call('POST', '/api/songs/unlock', { token: t.ann.token })).status, 409)
+  } finally { t.close() }
+})
+
+test('create is refused for non-hosts and when somebody has not locked', async () => {
+  const t = await start({ lockAll: false })
+  try {
+    assert.equal((await t.call('POST', '/api/playlist/create', { token: t.ann.token })).status, 403)
+    assert.equal((await t.call('POST', '/api/playlist/create', { token: t.host.token })).status, 409)
+    assert.equal(t.log.length, 0) // Spotify was never touched
+  } finally { t.close() }
+})
+
+test('a failure half way can be retried: same order, no second playlist', async () => {
+  const t = await start({ failure: { setItems: true } })
+  try {
+    const first = await t.call('POST', '/api/playlist/create', { token: t.host.token })
+    assert.equal(first.status, 500)
+    assert.equal(t.db.prepare('SELECT status FROM rooms').get().status, 'picking') // still retryable
+    const firstOrder = t.db.prepare('SELECT uri FROM songs ORDER BY position').all().map((r) => r.uri)
+
+    const second = await t.call('POST', '/api/playlist/create', { token: t.host.token })
+    assert.equal(second.status, 200)
+    assert.equal(t.log.filter((l) => l[0] === 'createPlaylist').length, 1) // not created twice
+    assert.deepEqual(t.log.filter((l) => l[0] === 'setItems')[1][2], firstOrder) // not reshuffled
+  } finally { t.close() }
+})
+
+test('a failing cover upload does not stop the game', async () => {
+  const t = await start({ failure: { cover: true } })
+  try {
+    const res = await t.call('POST', '/api/playlist/create', { token: t.host.token })
+    assert.equal(res.status, 200)
+    assert.equal(res.body.coverUploaded, false)
+    assert.equal(t.db.prepare('SELECT status FROM rooms').get().status, 'playing')
+  } finally { t.close() }
+})
+
+test('the host can remove a player; the player is thrown out, others are updated', async () => {
+  const t = await start({ lockAll: false })
+  try {
+    const annId = t.ann.playerId
+    assert.equal((await t.call('POST', `/api/rooms/players/${annId}/remove`, { token: t.ann.token })).status, 403) // not the host
+    assert.equal((await t.call('POST', `/api/rooms/players/${t.host.playerId}/remove`, { token: t.host.token })).status, 400) // not himself
+    assert.equal((await t.call('POST', '/api/rooms/players/9999/remove', { token: t.host.token })).status, 404)
+
+    assert.equal((await t.call('POST', `/api/rooms/players/${annId}/remove`, { token: t.host.token })).status, 200)
+    assert.equal((await t.call('GET', '/api/rooms/me', { token: t.ann.token })).status, 401)
+    assert.equal(t.db.prepare('SELECT COUNT(*) AS n FROM songs WHERE player_id = ?').get(annId).n, 0) // her songs went with her
+    assert.equal((await t.call('GET', '/api/rooms/me', { token: t.host.token })).body.state.players.length, 1)
+  } finally { t.close() }
+})

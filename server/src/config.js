@@ -36,6 +36,9 @@ export function loadConfig(env = process.env) {
     maxPlayers: 12,
     // Folder with the avatar gifs picked by the user (see assets/avatars).
     avatarsDir: env.AVATARS_DIR || path.join(here, '..', '..', 'assets', 'avatars'),
+    // Cover templates for the playlist, and the text file with funny playlist names.
+    coversDir: env.COVERS_DIR || path.join(here, '..', '..', 'assets', 'covers'),
+    namesFile: env.NAMES_FILE || path.join(here, '..', '..', 'assets', 'playlist-names.txt'),
     isProduction: env.NODE_ENV === 'production',
     spotify: {
       clientId: env.SPOTIFY_CLIENT_ID,

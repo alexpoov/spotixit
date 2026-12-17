@@ -19,6 +19,8 @@ import { createHostAuth } from '../auth/hostSession.js'
 import { createRateLimiter } from '../middleware/rateLimit.js'
 import { isValidAvatar, randomAvatar } from '../game/avatars.js'
 import { buildRoomState } from '../game/roomState.js'
+import { randomName, MAX_NAME_LENGTH } from '../game/playlistNames.js'
+import { listCovers } from '../game/cover.js'
 
 const MAX_NICKNAME_LENGTH = 24
 
@@ -56,8 +58,9 @@ export function createRoomsRouter({ db, config, hub, joinLimiter = createRateLim
     roomByCode: db.prepare('SELECT * FROM rooms WHERE code = ?'),
     codeTaken: db.prepare('SELECT 1 FROM rooms WHERE code = ?'),
     insertRoom: db.prepare(`
-      INSERT INTO rooms (code, host_spotify_id, songs_per_player, show_title, show_artist, show_cover, created_at, last_activity)
-      VALUES (@code, @hostId, @songs, @showTitle, @showArtist, @showCover, @now, @now)`),
+      INSERT INTO rooms (code, host_spotify_id, songs_per_player, show_title, show_artist, show_cover, playlist_name, cover_file, created_at, last_activity)
+      VALUES (@code, @hostId, @songs, @showTitle, @showArtist, @showCover, @playlistName, @coverFile, @now, @now)`),
+    playerInRoom: db.prepare('SELECT id, is_host FROM players WHERE id = ? AND room_id = ?'),
     deleteHostLobbies: db.prepare("DELETE FROM rooms WHERE host_spotify_id = ? AND status = 'lobby'"),
     insertPlayer: db.prepare(`
       INSERT INTO players (room_id, token_hash, nickname, avatar, is_host, joined_at)
@@ -98,13 +101,18 @@ export function createRoomsRouter({ db, config, hub, joinLimiter = createRateLim
     const nickname = cleanNickname(b.nickname)
     const avatar = cleanAvatar(b.avatar)
 
+    // Playlist title: what the Host typed, or a random funny one. Cover: a template name, or none.
+    const playlistName = [...String(b.playlistName ?? '').trim()].slice(0, MAX_NAME_LENGTH).join('') || randomName(config.namesFile)
+    const coverFile = b.coverFile ? String(b.coverFile) : null
+    if (coverFile && !listCovers(config.coversDir).includes(coverFile)) throw new HttpError(400, 'unknown cover')
+
     // A transaction makes the steps all-or-nothing.
     const created = db.transaction(() => {
       q.deleteHostLobbies.run(req.hostAccount.spotifyId) // a Host has one open lobby at a time
       const code = generateUniqueRoomCode((c) => !!q.codeTaken.get(c))
       const now = Date.now()
       const info = q.insertRoom.run({
-        code, hostId: req.hostAccount.spotifyId, songs, now,
+        code, hostId: req.hostAccount.spotifyId, songs, now, playlistName, coverFile,
         showTitle: b.showTitle === false ? 0 : 1,
         showArtist: b.showArtist === false ? 0 : 1,
         showCover: b.showCover === false ? 0 : 1,
@@ -147,6 +155,19 @@ export function createRoomsRouter({ db, config, hub, joinLimiter = createRateLim
     const { n } = q.countPlayers.get(req.room.id)
     if (n < config.minPlayers) throw new HttpError(409, `at least ${config.minPlayers} players are needed (now ${n})`)
     q.setStatus.run('picking', req.room.id)
+    hub.publish(req.room.id)
+    res.json({ ok: true })
+  })
+
+  // The Host removes somebody (a player who went home, or who never locks their songs).
+  router.post('/players/:id/remove', playerAuth, requireHost, (req, res) => {
+    if (!['lobby', 'picking'].includes(req.room.status)) throw new HttpError(409, 'players can only be removed before the game starts')
+    const target = q.playerInRoom.get(Number(req.params.id), req.room.id) // same room only!
+    if (!target) throw new HttpError(404, 'no such player')
+    if (target.is_host) throw new HttpError(400, 'the host cannot be removed')
+
+    hub.disconnectPlayer(req.room.id, target.id)
+    q.deletePlayer.run(target.id) // cascades: their songs go too
     hub.publish(req.room.id)
     res.json({ ok: true })
   })

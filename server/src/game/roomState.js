@@ -21,6 +21,7 @@ export function buildRoomState(db, config, roomId, isOnline = () => false) {
     code: room.code,
     status: room.status,
     minPlayers: config.minPlayers,
+    playlistUrl: room.playlist_url, // set once the playlist exists
     settings: {
       songsPerPlayer: room.songs_per_player,
       showTitle: room.show_title === 1,

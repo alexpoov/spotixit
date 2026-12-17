@@ -1,0 +1,6 @@
+# Funny playlist names for the dice button: ONE NAME PER LINE.
+# Empty lines and lines starting with # are ignored. Max 100 characters per name.
+# Add as many as you like, the server reads this file on every dice roll (no restart needed).
+Guess Who Picked This Banger
+Nobody Will Guess This One
+Suspiciously Good Taste Club

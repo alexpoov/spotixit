@@ -9,12 +9,13 @@ import { createAuthRouter } from './routes/auth.js'
 import { createRoomsRouter, HttpError } from './routes/rooms.js'
 import { createAvatarsRouter } from './routes/avatars.js'
 import { createSongsRouter } from './routes/songs.js'
+import { createPlaylistRouter } from './routes/playlist.js'
 import { createSpotifyClient, SpotifyApiError } from './spotify/api.js'
 import { SpotifyAuthError } from './spotify/auth.js'
 import { createHub } from './game/hub.js'
 
 export function createApp({
-  db, config, fetchFn = fetch, joinLimiter, searchLimiter,
+  db, config, fetchFn = fetch, joinLimiter, searchLimiter, previewLimiter,
   // How to get a Spotify client for a Host. Tests replace this with a fake.
   getSpotify = (hostSpotifyId) => createSpotifyClient({ db, config, hostSpotifyId, fetchFn }),
 }) {
@@ -39,6 +40,7 @@ export function createApp({
   app.use('/api/rooms', createRoomsRouter({ db, config, hub, joinLimiter }))
   app.use('/api/avatars', createAvatarsRouter({ config }))
   app.use('/api/songs', createSongsRouter({ db, config, hub, getSpotify, searchLimiter }))
+  app.use('/api/playlist', createPlaylistRouter({ db, config, hub, getSpotify, previewLimiter }))
 
   // Error handler (4 arguments = Express knows it is an error handler).
   // Anything thrown in a route ends up here.

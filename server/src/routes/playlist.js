@@ -1,0 +1,131 @@
+// server/src/routes/playlist.js
+// Everything about the playlist: the name dice, the cover templates and the
+// moment when the real Spotify playlist is created.
+//
+//   GET  /api/playlist/names/random     a random funny name (the dice)
+//   GET  /api/playlist/covers           names of the cover templates
+//   GET  /api/playlist/covers/files/x  the raw template picture (for thumbnails)
+//   GET  /api/playlist/covers/preview   the cover with a title drawn on it (JPEG)
+//   POST /api/playlist/create           Host: shuffle, create the playlist, upload the cover
+
+import express, { Router } from 'express'
+import { randomInt } from 'node:crypto'
+import { createPlayerAuth, requireHost } from '../auth/playerAuth.js'
+import { createHostAuth } from '../auth/hostSession.js'
+import { createRateLimiter } from '../middleware/rateLimit.js'
+import { randomName } from '../game/playlistNames.js'
+import { listCovers, resolveCover, renderCover, MAX_COVER_BYTES } from '../game/cover.js'
+import { HttpError } from './rooms.js'
+
+/** Fisher-Yates shuffle with a cryptographic random generator. Returns a new array. */
+export function shuffled(items) {
+  const a = [...items]
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = randomInt(i + 1)
+    ;[a[i], a[j]] = [a[j], a[i]]
+  }
+  return a
+}
+
+const todayText = () => new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+
+export function createPlaylistRouter({ db, config, hub, getSpotify, previewLimiter }) {
+  const router = Router()
+  const hostAuth = createHostAuth(db)
+  const playerAuth = createPlayerAuth(db)
+  const limiter = previewLimiter ?? createRateLimiter({ windowMs: 60_000, max: 30 })
+
+  router.get('/names/random', (req, res) => {
+    res.json({ name: randomName(config.namesFile) })
+  })
+
+  router.get('/covers', (req, res) => {
+    res.json({ covers: listCovers(config.coversDir) })
+  })
+
+  router.use('/covers/files', express.static(config.coversDir, { maxAge: '1h', fallthrough: false }))
+
+  // Used by the "new game" form to show what the cover will look like.
+  // Rendering costs CPU, so: Host login required + a rate limit.
+  router.get('/covers/preview', hostAuth, limiter, async (req, res) => {
+    const title = String(req.query.title ?? '').trim() || 'Your playlist'
+    const file = req.query.file ? String(req.query.file) : null
+    const templatePath = resolveCover(config.coversDir, file)
+    if (file && !templatePath) throw new HttpError(404, 'unknown cover')
+    const jpeg = await renderCover({ templatePath, title: title.slice(0, 100), dateText: todayText() })
+    res.type('jpeg').set('Cache-Control', 'private, max-age=60').send(jpeg)
+  })
+
+  const q = {
+    room: db.prepare('SELECT * FROM rooms WHERE id = ?'),
+    players: db.prepare('SELECT id, locked FROM players WHERE room_id = ?'),
+    songs: db.prepare('SELECT id, uri, position FROM songs WHERE room_id = ? ORDER BY id'),
+    setPosition: db.prepare('UPDATE songs SET position = ? WHERE id = ?'),
+    savePlaylist: db.prepare('UPDATE rooms SET playlist_id = ?, playlist_url = ? WHERE id = ?'),
+    setStatus: db.prepare('UPDATE rooms SET status = ? WHERE id = ?'),
+  }
+
+  // Creating takes a few seconds (several Spotify calls). If the Host double-taps
+  // the button, the second request must not start a second creation.
+  const inProgress = new Set()
+
+  router.post('/create', playerAuth, requireHost, async (req, res) => {
+    const room = q.room.get(req.room.id)
+    if (room.status !== 'picking') throw new HttpError(409, 'the playlist can only be created during song picking')
+    if (inProgress.has(room.id)) throw new HttpError(409, 'the playlist is already being created')
+
+    const players = q.players.all(room.id)
+    if (players.length < config.minPlayers) throw new HttpError(409, `at least ${config.minPlayers} players are needed`)
+    if (players.some((p) => !p.locked)) throw new HttpError(409, 'not everybody has locked their songs yet')
+    const songs = q.songs.all(room.id)
+    if (songs.length !== players.length * room.songs_per_player) throw new HttpError(409, 'the number of songs does not match')
+
+    inProgress.add(room.id)
+    try {
+      // 1. THE shuffle: done once, here, and saved. If a later step fails and the
+      //    Host tries again, the saved order is reused (never reshuffled).
+      if (songs.some((s) => s.position === null)) {
+        db.transaction(() => {
+          shuffled(songs).forEach((song, index) => q.setPosition.run(index, song.id))
+        })()
+      }
+      const ordered = db.prepare('SELECT uri FROM songs WHERE room_id = ? ORDER BY position').all(room.id)
+
+      const spotify = getSpotify(room.host_spotify_id)
+      const title = room.playlist_name
+      const dateText = todayText()
+
+      // 2. the playlist itself (skipped when a previous attempt already made it)
+      let { playlist_id: playlistId, playlist_url: playlistUrl } = room
+      if (!playlistId) {
+        const created = await spotify.createPlaylist(title, `Made with spotixit, ${dateText}`)
+        playlistId = created.id
+        playlistUrl = created.url
+        q.savePlaylist.run(playlistId, playlistUrl, room.id) // saved at once, so a retry does not make a second one
+      }
+
+      // 3. the songs, in the shuffled order ("set", so repeating it is harmless)
+      await spotify.setItems(playlistId, ordered.map((s) => s.uri))
+
+      // 4. the cover. If this fails the game still works, just with Spotify's default cover.
+      let coverUploaded = true
+      try {
+        const jpeg = await renderCover({ templatePath: resolveCover(config.coversDir, room.cover_file), title, dateText })
+        if (jpeg.length > MAX_COVER_BYTES) throw new Error('cover too big')
+        await spotify.uploadCover(playlistId, jpeg)
+      } catch (err) {
+        coverUploaded = false
+        console.error('cover upload failed (continuing without it):', err.message)
+      }
+
+      // 5. done: the game can move on
+      q.setStatus.run('playing', room.id)
+      hub.publish(room.id)
+      res.json({ ok: true, playlistUrl, coverUploaded })
+    } finally {
+      inProgress.delete(room.id)
+    }
+  })
+
+  return router
+}

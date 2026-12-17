@@ -132,3 +132,12 @@ test('getNowPlaying maps the answer, and 204 means nothing is playing', async ()
   })
   assert.equal(await client.getNowPlaying(), null)
 })
+
+test('setItems replaces with the first 100 (PUT) and appends the rest (POST)', async () => {
+  const { client, calls } = setup([{ status: 201, body: {} }, { status: 201, body: {} }])
+  const uris = Array.from({ length: 130 }, (_, i) => `spotify:track:${i}`)
+  await client.setItems('PL', uris)
+  assert.deepEqual(calls.map((c) => c.init.method), ['PUT', 'POST'])
+  assert.equal(JSON.parse(calls[0].init.body).uris.length, 100)
+  assert.equal(JSON.parse(calls[1].init.body).uris[0], 'spotify:track:100')
+})

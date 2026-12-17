@@ -134,6 +134,18 @@ export function createSpotifyClient({
       }
     },
 
+    /**
+     * Makes the playlist contain EXACTLY these tracks, in this order: the first
+     * 100 replace whatever was there (PUT), the rest are appended (POST).
+     * Safe to repeat after a failure, which plain "add" is not (it would duplicate).
+     */
+    async setItems(playlistId, uris) {
+      await request('PUT', `/playlists/${playlistId}/items`, { json: { uris: uris.slice(0, MAX_ITEMS_PER_ADD) } })
+      for (let i = MAX_ITEMS_PER_ADD; i < uris.length; i += MAX_ITEMS_PER_ADD) {
+        await request('POST', `/playlists/${playlistId}/items`, { json: { uris: uris.slice(i, i + MAX_ITEMS_PER_ADD) } })
+      }
+    },
+
     /** @param {Buffer} jpeg  JPEG image; Spotify wants it base64-encoded, at most 256 KB */
     async uploadCover(playlistId, jpeg) {
       const base64 = jpeg.toString('base64')

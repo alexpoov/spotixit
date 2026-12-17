@@ -22,7 +22,7 @@ const HEARTBEAT_MS = 25_000     // proxies (nginx) close connections that stay s
 const OFFLINE_GRACE_MS = 3_000  // a page refresh reconnects within this time, so nobody flickers "offline"
 
 export function createHub(db, config) {
-  /** roomId -> Set of open responses */
+  /** roomId -> Set of open connections: { res, playerId } */
   const rooms = new Map()
   /** playerId -> how many connections this player has open (several tabs are possible) */
   const connections = new Map()
@@ -37,7 +37,7 @@ export function createHub(db, config) {
   function publish(roomId) {
     const state = buildRoomState(db, config, roomId, isOnline)
     if (!state) return
-    for (const res of rooms.get(roomId) ?? []) send(res, 'state', state)
+    for (const { res } of rooms.get(roomId) ?? []) send(res, 'state', state)
   }
 
   /** Opens a live connection for a player. Called by the GET /events route. */
@@ -51,7 +51,8 @@ export function createHub(db, config) {
     res.flushHeaders()
 
     if (!rooms.has(roomId)) rooms.set(roomId, new Set())
-    rooms.get(roomId).add(res)
+    const connection = { res, playerId }
+    rooms.get(roomId).add(connection)
     connections.set(playerId, (connections.get(playerId) ?? 0) + 1)
 
     // First message: the full state, so a (re)connecting browser is instantly up to date.
@@ -63,7 +64,7 @@ export function createHub(db, config) {
     // 'close' fires when the browser goes away (tab closed, phone locked, network lost).
     req.on('close', () => {
       clearInterval(heartbeat)
-      rooms.get(roomId)?.delete(res)
+      rooms.get(roomId)?.delete(connection)
       connections.set(playerId, Math.max(0, (connections.get(playerId) ?? 1) - 1))
       if (connections.get(playerId) === 0) {
         // Wait a moment before telling everyone: it may just be a refresh.
@@ -74,12 +75,21 @@ export function createHub(db, config) {
 
   /** The room is over (host left): tell everybody and hang up. */
   function closeRoom(roomId) {
-    for (const res of rooms.get(roomId) ?? []) {
+    for (const { res } of rooms.get(roomId) ?? []) {
       send(res, 'closed', {})
       res.end()
     }
     rooms.delete(roomId)
   }
 
-  return { publish, subscribe, closeRoom, isOnline }
+  /** The Host removed a player: tell that player's open tabs, then hang up on them. */
+  function disconnectPlayer(roomId, playerId) {
+    for (const connection of rooms.get(roomId) ?? []) {
+      if (connection.playerId !== playerId) continue
+      send(connection.res, 'removed', {})
+      connection.res.end()
+    }
+  }
+
+  return { publish, subscribe, closeRoom, disconnectPlayer, isOnline }
 }
