@@ -2,3 +2,23 @@ practice.ipynb
 .DS_Store
 .ipynb_checkpoints/
 __pycache__/
+
+# secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# database
+*.db
+*.sqlite
+*.sqlite3
+*.db-wal
+*.db-shm
+
+# node / build
+node_modules/
+dist/
+*.log
+.vscode/
