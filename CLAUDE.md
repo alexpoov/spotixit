@@ -16,7 +16,7 @@ spotixit is a mobile-first web game (Dixit x Guess Song). The Host (Spotify Prem
 - **Spotify:** Authorization Code flow, only the Host logs in. Tokens are stored encrypted on the server, never sent to the browser. All Spotify calls go through one small wrapper that refreshes the token and respects `429 Retry-After`.
 - **Hosting:** the user's own server, nginx as reverse proxy.
 - **Playback (MVP):** start the whole playlist once (shuffle off, the order is already shuffled in our DB). The server polls the Host's "now playing" every ~5 sec **per game** (not per player) to detect song changes. A "next" button for the Host is the fallback when sync breaks. Per-song playback control or a smarter sync is post-MVP.
-- **Scoring:** somebody guessed, but not everyone -> author + correct guessers get 3, others 0. Everyone or nobody guessed -> author 0, others 2. Implemented as a pure function with unit tests.
+- **Scoring:** somebody guessed, but not everyone -> author + correct guessers get 3, others 0. Everyone or nobody guessed -> author 0, others 2. Implemented as a pure function with unit tests. A player who did not vote counts as a wrong guess and gets 0 points.
 
 ## Rules for the code (this is a learning project)
 
@@ -54,10 +54,10 @@ spotixit/
 
 don't delete already existing files. 
 
-## Data model (draft)
+## Data model (draft; the real schema is `server/migrations/001_init.sql`, timestamps are epoch ms)
 
 `rooms`(id, code, host_spotify_id, status[lobby|picking|playing|finished], songs_per_player, show_title, show_artist, show_cover, playlist_name, cover_file, playlist_id, playlist_url, created_at, last_activity)
-`players`(id, room_id, token_hash, nickname, avatar, locked, joined_at)
+`players`(id, room_id, token_hash, nickname, avatar, is_host, locked, joined_at)
 `songs`(id, room_id, player_id, spotify_track_id, uri, title, artist, album_art, duration_ms, position)  -- position = shuffled play order, set at lock time
 `rounds`(id, room_id, song_id, started_at, deadline_at, closed)
 `votes`(round_id, voter_id, voted_for_id)  -- changeable until the deadline
@@ -77,10 +77,10 @@ Legend: **[AGENT]** Claude does it alone. **[USER]** needs the user (accounts, s
 
 ### Phase 1 - Backend foundation
 
-1.1 **[AGENT]** DB layer + migration runner + the initial schema from the data model above.
-1.2 **[AGENT]** Room code generator (4 letters, no ambiguous ones like O/0, I/1; retry on collision).
-1.3 **[AGENT]** Player token auth middleware (reads the header, loads the player, 24h expiry).
-1.4 **[AGENT]** Scoring as a pure function + unit tests (Vitest), including edge cases (3 players, a missed vote, self-vote rejected).
+1.1 **[AGENT]** (done) DB layer + migration runner + the initial schema from the data model above.
+1.2 **[AGENT]** (done) Room code generator (4 letters, no ambiguous ones like O/0, I/1; retry on collision).
+1.3 **[AGENT]** (done) Player token auth middleware (reads the header, loads the player, 24h expiry).
+1.4 **[AGENT]** (done) Scoring as a pure function + unit tests (Node's built-in `node --test`, no Vitest needed on the server), including edge cases (3 players, a missed vote, self-vote rejected).
 **Checkpoint:** tests pass; user reads the scoring tests to confirm the rules.
 
 ### Phase 2 - Spotify login (Host)
