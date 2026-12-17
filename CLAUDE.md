@@ -93,11 +93,11 @@ Legend: **[AGENT]** Claude does it alone. **[USER]** needs the user (accounts, s
 
 ### Phase 3 - Rooms, lobby, reconnect
 
-3.1 **[AGENT]** Endpoints: create room (settings), join by code, get room state, leave. SSE endpoint `/api/rooms/:code/events` pushing a full state snapshot on connect and after every change.
-3.2 **[AGENT]** Vue: host "new game" form (N songs, show title/artist/cover toggles), join screen (code input + QR scan via link), lobby with players, QR code display.
-3.3 **[AGENT]** Reconnect: token in `localStorage`; on load the app asks the server "who am I and in which room" and drops the user back into the right screen; SSE auto-reconnect.
+3.1 **[AGENT]** (done; the routes have no room code in the URL, the token already says which room, so it is `/api/rooms/events` and not `/api/rooms/:code/events`) Endpoints: create room (settings), join by code, get room state, leave. SSE endpoint `/api/rooms/:code/events` pushing a full state snapshot on connect and after every change.
+3.2 **[AGENT]** (done) Vue: host "new game" form (N songs, show title/artist/cover toggles), join screen (code input + QR scan via link), lobby with players, QR code display.
+3.3 **[AGENT]** (done; the stream is read with fetch because EventSource cannot send an Authorization header) Reconnect: token in `localStorage`; on load the app asks the server "who am I and in which room" and drops the user back into the right screen; SSE auto-reconnect.
 3.4 **[USER]** Pick ~20-30 small meme gifs into `assets/avatars/` (small file size, e.g. under 150 KB each).
-3.5 **[AGENT]** Avatar picker from that folder.
+3.5 **[AGENT]** (done, with built-in emoji until the gifs are added) Avatar picker from that folder.
 **Checkpoint:** 3 browser tabs join one room, refresh mid-lobby, and nobody is kicked out.
 
 ### Phase 4 - Song picking

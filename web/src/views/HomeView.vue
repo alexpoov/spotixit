@@ -1,17 +1,15 @@
 <!--
-  HomeView.vue - the head page.
-  For now: shows whether the backend is alive and lets the Host log in with Spotify.
+  HomeView.vue - the head page: log in as a Host, or join a game as a guest.
 -->
 <script setup>
 import { ref, onMounted } from 'vue'
+import { api, apiUrl } from '../lib/api.js'
+import { useSessionStore } from '../stores/session.js'
 
-// BASE_URL is "/" locally and will be "/spotixit/" in production (set by Vite),
-// so we never hard-code the prefix in URLs.
-const api = (path) => `${import.meta.env.BASE_URL}api${path}`
+const session = useSessionStore()
 
 // `ref` makes a reactive variable: when `x.value` changes, the template below
 // re-renders by itself (no manual DOM updates, unlike plain JS).
-const backend = ref('checking...')
 const hostName = ref(null) // display name of the logged-in Host, or null
 const loginStatus = ref(new URLSearchParams(location.search).get('login')) // ok / denied / not_premium / error
 
@@ -24,19 +22,14 @@ const messages = {
 // onMounted runs once, right after the component appears on the page.
 onMounted(async () => {
   try {
-    const res = await fetch(api('/health')) // async/await: wait for the answer without blocking the page
-    backend.value = (await res.json()).ok ? 'backend is alive' : 'backend is not ok'
+    hostName.value = (await api('GET', '/auth/me')).displayName // the browser sends the session cookie by itself
   } catch {
-    backend.value = 'backend is unreachable'
+    // 401 = not logged in, that's fine
   }
-
-  // Are we logged in? (The browser sends the session cookie by itself.)
-  const me = await fetch(api('/auth/me'))
-  if (me.ok) hostName.value = (await me.json()).displayName
 })
 
 async function logout() {
-  await fetch(api('/auth/logout'), { method: 'POST' })
+  await api('POST', '/auth/logout')
   hostName.value = null
 }
 </script>
@@ -44,18 +37,26 @@ async function logout() {
 <template>
   <main>
     <h1>spotixit</h1>
-    <p>{{ backend }}</p>
+    <p class="muted">Add songs, guess who added them. Like Dixit, with music.</p>
 
-    <p v-if="messages[loginStatus]">{{ messages[loginStatus] }}</p>
+    <p v-if="session.closedByHost" class="banner">The host ended the game.</p>
+    <p v-if="messages[loginStatus]" class="error">{{ messages[loginStatus] }}</p>
 
-    <div v-if="hostName">
-      <p>Logged in as <strong>{{ hostName }}</strong></p>
-      <button @click="logout">Log out</button>
-    </div>
-    <div v-else>
-      <p>Hosting needs a Spotify Premium account.</p>
+    <section>
+      <h2>Join a game</h2>
+      <router-link class="button primary" to="/join">Enter a code</router-link>
+    </section>
+
+    <section>
+      <h2>Host a game</h2>
+      <p class="muted">Hosting needs a Spotify Premium account.</p>
+      <div v-if="hostName">
+        <p>Logged in as <strong>{{ hostName }}</strong></p>
+        <router-link class="button primary" to="/new">Create a game</router-link>
+        <button class="link" @click="logout">Log out</button>
+      </div>
       <!-- A normal link, not fetch(): the browser has to leave for Spotify's page. -->
-      <a :href="api('/auth/login')">Log in with Spotify</a>
-    </div>
+      <a v-else class="button" :href="apiUrl('/auth/login')">Log in with Spotify</a>
+    </section>
   </main>
 </template>

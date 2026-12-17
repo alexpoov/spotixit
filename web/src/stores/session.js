@@ -1,0 +1,93 @@
+// web/src/stores/session.js
+// The Pinia store: the one place that knows who I am, which room I am in, and
+// the latest room state from the server. Every component reads from here, so
+// they all update together when the state changes.
+//
+// Pinia ~ a shared, reactive object. `ref` = state, `computed` = derived
+// value, plain functions = actions. (Flask comparison: think of it as a
+// per-browser-tab `g` object that also re-renders the page when changed.)
+
+import { defineStore } from 'pinia'
+import { ref, computed } from 'vue'
+import { api, getToken, setToken } from '../lib/api.js'
+import { openEventStream } from '../lib/sse.js'
+
+export const useSessionStore = defineStore('session', () => {
+  const me = ref(null)            // { id, nickname, avatar, isHost }
+  const room = ref(null)          // the latest snapshot from the server (null = not in a room)
+  const connection = ref('idle')  // 'idle' | 'connecting' | 'online' | 'offline'
+  const ready = ref(false)        // true once we have checked whether a saved session exists
+  const closedByHost = ref(false) // show "the host ended the game" on the home page
+
+  let stream = null
+
+  const inRoom = computed(() => !!room.value)
+  const isHost = computed(() => !!me.value?.isHost)
+
+  function startStream() {
+    stream?.stop()
+    stream = openEventStream({
+      onState: (state) => { room.value = state },
+      onStatus: (status) => { connection.value = status },
+      onClosed: () => { clearSession(); closedByHost.value = true },
+      onUnauthorized: () => clearSession(),
+    })
+  }
+
+  function clearSession() {
+    stream?.stop()
+    stream = null
+    setToken(null)
+    me.value = null
+    room.value = null
+    connection.value = 'idle'
+  }
+
+  /** Called once when the app starts: if a token is saved, restore the session. */
+  async function init() {
+    if (getToken()) {
+      try {
+        const data = await api('GET', '/rooms/me')
+        me.value = data.me
+        room.value = data.state
+        startStream()
+      } catch (err) {
+        // 401 = the room is gone or the session expired; a network error = try again on the next load
+        if (err.status === 401) clearSession()
+      }
+    }
+    ready.value = true
+  }
+
+  // After creating or joining, the server returns a token and the state.
+  function enter(data, nickname, avatar, isHostPlayer) {
+    setToken(data.token)
+    me.value = { id: data.playerId, nickname, avatar, isHost: isHostPlayer }
+    room.value = data.state
+    closedByHost.value = false
+    startStream()
+  }
+
+  async function createRoom(form) {
+    const data = await api('POST', '/rooms', form)
+    enter(data, form.nickname, form.avatar, true)
+  }
+
+  async function joinRoom(form) {
+    const data = await api('POST', '/rooms/join', form)
+    // The server may have trimmed the nickname or picked an avatar: use its version.
+    const mine = data.state.players.find((p) => p.id === data.playerId)
+    enter(data, mine.nickname, mine.avatar, false)
+  }
+
+  async function startGame() {
+    await api('POST', '/rooms/start')
+  }
+
+  async function leave() {
+    try { await api('POST', '/rooms/leave') } catch { /* leaving must always work locally */ }
+    clearSession()
+  }
+
+  return { me, room, connection, ready, closedByHost, inRoom, isHost, init, createRoom, joinRoom, startGame, leave }
+})
