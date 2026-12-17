@@ -125,9 +125,9 @@ Legend: **[AGENT]** Claude does it alone. **[USER]** needs the user (accounts, s
 
 ### Phase 7 - Finish
 
-7.1 **[AGENT]** Final standing + awards: *best guesser* (most correct votes), *sneakiest one* (fewest correct guesses on their own songs while still guessed by someone, tie-break documented in a comment), *twins* (pair whose songs were the most frequently confused by guessers).
-7.2 **[AGENT]** End screen with the playlist link and a copy button.
-7.3 **[AGENT]** Cleanup job: delete rooms and tokens older than 24h of inactivity.
+7.1 **[AGENT]** (done) Final standing + awards: *best guesser* (most correct votes), *sneakiest one* (fewest correct guesses on their own songs while still guessed by someone, tie-break documented in a comment), *twins* (pair whose songs were the most frequently confused by guessers), *at least you tried* (least correct votes).
+7.2 **[AGENT]** (done) End screen with the playlist link and a copy button.
+7.3 **[AGENT]** (done) Cleanup job: delete rooms and tokens older than 24h of inactivity.
 
 ### Phase 8 - Deployment
 
