@@ -70,9 +70,9 @@ Legend: **[AGENT]** Claude does it alone. **[USER]** needs the user (accounts, s
 ### Phase 0 - Preparation
 
 0.1 **[USER]** Register an app at https://developer.spotify.com/dashboard (the account must have Premium). Add redirect URIs: `http://127.0.0.1:3000/api/auth/callback` (local dev) and `https://alexpoov.com/spotixit/api/auth/callback` (production). Tick "Web API". Put the host account's email under "User management" (up to 5 hosts).
-0.2 **[USER]** Provide `SPOTIFY_CLIENT_ID` and `SPOTIFY_CLIENT_SECRET` by putting them into `server/.env` (Claude never needs to see them in chat). Decide the production domain.
+0.2 **[USER]** (done) Provide `SPOTIFY_CLIENT_ID` and `SPOTIFY_CLIENT_SECRET` by putting them into `server/.env` (Claude never needs to see them in chat). Decide the production domain.
 0.3 **[USER]** ~~Confirm the open decisions: SQLite, SSE instead of websockets, Express, plain JS.~~ Done, confirmed.
-0.4 **[AGENT]** Scaffold `server/` (Express, `dotenv`, `better-sqlite3`) and `web/` (Vite + Vue + Pinia + router), `.gitignore`, `.env.example`, root `README` section "how to run locally".
+0.4 **[AGENT]** (done) Scaffold `server/` (Express, `dotenv`, `better-sqlite3`) and `web/` (Vite + Vue + Pinia + router), `.gitignore`, `.env.example`, root `README` section "how to run locally".
 **Checkpoint:** `npm run dev` starts both; the page opens and calls `GET /api/health`.
 
 ### Phase 1 - Backend foundation
