@@ -102,10 +102,10 @@ Legend: **[AGENT]** Claude does it alone. **[USER]** needs the user (accounts, s
 
 ### Phase 4 - Song picking
 
-4.1 **[AGENT]** `/api/search?q=` proxy (debounce on the client, limit results, hide unplayable tracks).
-4.2 **[AGENT]** Vue: search results table with "add", progress bar `k / N`, a smaller "my picks" table with delete, lock / unlock button. Duplicate policy: the same track cannot be added twice in a room (show "already in the game", reveals nobody).
-4.3 **[AGENT]** Server rules: max N songs per player, locked players cannot edit, host sees only "x of y locked", never who picked what.
-4.4 **[AGENT, optional]** Preview play button using Spotify's embed iframe (the `preview_url` field is not reliable for new apps).
+4.1 **[AGENT]** (done; the route is `/api/songs/search`) `/api/search?q=` proxy (debounce on the client, limit results, hide unplayable tracks).
+4.2 **[AGENT]** (done) Vue: search results table with "add", progress bar `k / N`, a smaller "my picks" table with delete, lock / unlock button. Duplicate policy: the same track cannot be added twice in a room (show "already in the game", reveals nobody).
+4.3 **[AGENT]** (done; the host sees who is locked, not who picked what) Server rules: max N songs per player, locked players cannot edit, host sees only "x of y locked", never who picked what.
+4.4 **[AGENT, optional]** (not done yet) Preview play button using Spotify's embed iframe (the `preview_url` field is not reliable for new apps).
 **Checkpoint:** a full picking round with 3 players, everyone locks, host gets "all locked".
 
 ### Phase 5 - Playlist creation

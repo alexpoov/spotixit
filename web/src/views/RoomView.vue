@@ -6,6 +6,7 @@
 import { useRouter } from 'vue-router'
 import { useSessionStore } from '../stores/session.js'
 import LobbyPanel from '../components/LobbyPanel.vue'
+import PickPanel from '../components/PickPanel.vue'
 
 const session = useSessionStore()
 const router = useRouter()
@@ -32,10 +33,7 @@ async function leave() {
 
     <LobbyPanel v-if="session.room.status === 'lobby'" />
 
-    <section v-else-if="session.room.status === 'picking'">
-      <h1>Pick your songs</h1>
-      <p class="muted">The game has started (song picking comes next).</p>
-    </section>
+    <PickPanel v-else-if="session.room.status === 'picking'" />
 
     <section v-else>
       <p class="muted">Game status: {{ session.room.status }}</p>
