@@ -46,7 +46,7 @@ function cleanInt(value, min, max, name) {
   return n
 }
 
-export function createRoomsRouter({ db, config, hub, joinLimiter = createRateLimiter({ windowMs: 60_000, max: 20 }) }) {
+export function createRoomsRouter({ db, config, hub, joinLimiter = createRateLimiter({ windowMs: 60_000, max: 40 }) }) {
   const router = Router()
   const hostAuth = createHostAuth(db)
   const playerAuth = createPlayerAuth(db)

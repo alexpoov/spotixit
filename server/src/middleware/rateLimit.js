@@ -5,20 +5,23 @@
 // per minute. A limit makes that pointless. Counters live in memory, which is
 // fine for one server (they reset when the server restarts).
 
-export function createRateLimiter({ windowMs, max, now = () => Date.now() }) {
-  const hits = new Map() // ip -> { count, resetAt }
+// `keyOf` decides WHO is counted. Default: the IP address. At a party everybody
+// is behind the same wifi (= one IP), so for logged-in players we count per player.
+export function createRateLimiter({ windowMs, max, now = () => Date.now(), keyOf = (req) => req.ip }) {
+  const hits = new Map() // key -> { count, resetAt }
 
   return function rateLimit(req, res, next) {
     const t = now()
     // Drop expired entries now and then so the Map cannot grow forever.
     if (hits.size > 1000) {
-      for (const [ip, h] of hits) if (h.resetAt <= t) hits.delete(ip)
+      for (const [k, h] of hits) if (h.resetAt <= t) hits.delete(k)
     }
 
-    let h = hits.get(req.ip)
+    const key = keyOf(req)
+    let h = hits.get(key)
     if (!h || h.resetAt <= t) {
       h = { count: 0, resetAt: t + windowMs }
-      hits.set(req.ip, h)
+      hits.set(key, h)
     }
     h.count++
 
