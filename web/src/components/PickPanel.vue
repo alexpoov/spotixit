@@ -78,7 +78,11 @@ async function search(text) {
 async function add(track) {
   await attempt(async () => {
     applyMine(await api('POST', '/songs', { trackId: track.trackId }))
-    track.status = 'mine'
+    // Done with this song: empty the search box (the watcher clears the results too),
+    // so the next search starts from scratch.
+    clearTimeout(timer)
+    query.value = ''
+    results.value = []
   })
 }
 
