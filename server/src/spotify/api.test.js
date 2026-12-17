@@ -113,13 +113,14 @@ test('a cover over 256 KB is refused before calling Spotify', async () => {
   assert.equal(calls.length, 0)
 })
 
-test('startPlaylist turns shuffle and repeat off, then plays the playlist from the start', async () => {
-  const { client, calls } = setup([{ status: 204 }, { status: 204 }, { status: 204 }])
+test('startPlaylist activates the device, turns shuffle and repeat off, then plays from the start', async () => {
+  const { client, calls } = setup([{ status: 204 }, { status: 204 }, { status: 204 }, { status: 204 }])
   await client.startPlaylist('dev1', 'PL')
-  assert.deepEqual(calls.map((c) => c.url.pathname), ['/v1/me/player/shuffle', '/v1/me/player/repeat', '/v1/me/player/play'])
-  assert.equal(calls[0].url.searchParams.get('state'), 'false')
-  assert.equal(calls[1].url.searchParams.get('state'), 'off')
-  assert.deepEqual(JSON.parse(calls[2].init.body), { context_uri: 'spotify:playlist:PL', offset: { position: 0 } })
+  assert.deepEqual(calls.map((c) => c.url.pathname), ['/v1/me/player', '/v1/me/player/shuffle', '/v1/me/player/repeat', '/v1/me/player/play'])
+  assert.deepEqual(JSON.parse(calls[0].init.body), { device_ids: ['dev1'], play: false })
+  assert.equal(calls[1].url.searchParams.get('state'), 'false')
+  assert.equal(calls[2].url.searchParams.get('state'), 'off')
+  assert.deepEqual(JSON.parse(calls[3].init.body), { context_uri: 'spotify:playlist:PL', offset: { position: 0 } })
 })
 
 test('getNowPlaying maps the answer, and 204 means nothing is playing', async () => {

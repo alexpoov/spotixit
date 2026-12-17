@@ -117,15 +117,15 @@ Legend: **[AGENT]** Claude does it alone. **[USER]** needs the user (accounts, s
 
 ### Phase 6 - Game
 
-6.1 **[AGENT]** "Pick your device" step for the Host (list devices, transfer playback, retry on `NO_ACTIVE_DEVICE`, hint to open Spotify on the phone first).
-6.2 **[AGENT]** Start the playlist (shuffle off, repeat off). Poller: one per active room, ~5 sec, detects a changed track id, creates the next round with `deadline = start + duration - 10 sec`, stops when the room finishes. Host "next song" fallback button.
-6.3 **[AGENT]** Voting screen: buttons per player (not yourself, avatar + nickname), timer from the server deadline, change vote until the deadline, hidden title / artist / cover according to the room settings.
-6.4 **[AGENT]** Round close: calculate points, push the reveal and the standing, short standing animation, a small side panel to open the standing any time.
+6.1 **[AGENT]** (done) "Pick your device" step for the Host (list devices, transfer playback, retry on `NO_ACTIVE_DEVICE`, hint to open Spotify on the phone first).
+6.2 **[AGENT]** (done) Start the playlist (shuffle off, repeat off). Poller: one per active room, ~5 sec, detects a changed track id, creates the next round with `deadline = start + duration - 10 sec`, stops when the room finishes. Host "next song" fallback button.
+6.3 **[AGENT]** (done) Voting screen: buttons per player (not yourself, avatar + nickname), timer from the server deadline, change vote until the deadline, hidden title / artist / cover according to the room settings.
+6.4 **[AGENT]** (done) Round close: calculate points, push the reveal and the standing, short standing animation, a small side panel to open the standing any time.
 **Checkpoint (real test with friends, a real speaker):** play 5-6 songs and write down how off the sync is, what breaks on pause / skip, what the phone screen leaks.
 
 ### Phase 7 - Finish
 
-7.1 **[AGENT]** Final standing + awards: *best guesser* (most correct votes), *sneakiest one* (fewest correct guesses on their own songs while still guessed by someone, tie-break documented in a comment), *twins* (pair with the most votes for each other).
+7.1 **[AGENT]** Final standing + awards: *best guesser* (most correct votes), *sneakiest one* (fewest correct guesses on their own songs while still guessed by someone, tie-break documented in a comment), *twins* (pair whose songs were the most frequently confused by guessers).
 7.2 **[AGENT]** End screen with the playlist link and a copy button.
 7.3 **[AGENT]** Cleanup job: delete rooms and tokens older than 24h of inactivity.
 

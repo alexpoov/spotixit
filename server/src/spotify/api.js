@@ -169,8 +169,11 @@ export function createSpotifyClient({
     /**
      * Plays the whole playlist from its first song: shuffle and repeat OFF
      * (the order is already shuffled in our database - Spotify must not reshuffle).
+     * The device is made active first: Spotify can refuse the shuffle / repeat
+     * settings for a device that is not the active one yet.
      */
     async startPlaylist(deviceId, playlistId) {
+      await request('PUT', '/me/player', { json: { device_ids: [deviceId], play: false } })
       await request('PUT', '/me/player/shuffle', { query: { state: 'false', device_id: deviceId } })
       await request('PUT', '/me/player/repeat', { query: { state: 'off', device_id: deviceId } })
       await request('PUT', '/me/player/play', {

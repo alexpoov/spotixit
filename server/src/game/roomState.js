@@ -90,6 +90,7 @@ function buildGame(db, room, now) {
     const voted = db.prepare('SELECT voter_id AS id FROM votes WHERE round_id = ?').all(open.id).map((v) => v.id)
     game.round = {
       number: open.number,
+      startedAt: open.started_at,
       deadlineAt: open.deadline_at,
       songEndsAt: open.song_ends_at,
       voted, // who has voted (not for whom)

@@ -19,6 +19,16 @@ export const useSessionStore = defineStore('session', () => {
   const ready = ref(false)        // true once we have checked whether a saved session exists
   const notice = ref('')          // a message for the home page, e.g. "The host ended the game."
 
+  // The server sends its own time with every game snapshot. Phones often have a
+  // wrong clock, so countdowns are computed with the SERVER's time: our clock plus this offset.
+  const clockOffset = ref(0)
+  const serverNow = () => Date.now() + clockOffset.value
+
+  function setRoom(state) {
+    room.value = state
+    if (state?.game) clockOffset.value = state.game.serverNow - Date.now()
+  }
+
   let stream = null
 
   const inRoom = computed(() => !!room.value)
@@ -27,7 +37,7 @@ export const useSessionStore = defineStore('session', () => {
   function startStream() {
     stream?.stop()
     stream = openEventStream({
-      onState: (state) => { room.value = state },
+      onState: (state) => setRoom(state),
       onStatus: (status) => { connection.value = status },
       onClosed: () => { clearSession(); notice.value = 'The host ended the game.' },
       onRemoved: () => { clearSession(); notice.value = 'The host removed you from the game.' },
@@ -50,7 +60,7 @@ export const useSessionStore = defineStore('session', () => {
       try {
         const data = await api('GET', '/rooms/me')
         me.value = data.me
-        room.value = data.state
+        setRoom(data.state)
         startStream()
       } catch (err) {
         // 401 = the room is gone or the session expired; a network error = try again on the next load
@@ -64,7 +74,7 @@ export const useSessionStore = defineStore('session', () => {
   function enter(data, nickname, avatar, isHostPlayer) {
     setToken(data.token)
     me.value = { id: data.playerId, nickname, avatar, isHost: isHostPlayer }
-    room.value = data.state
+    setRoom(data.state)
     notice.value = ''
     startStream()
   }
@@ -94,6 +104,13 @@ export const useSessionStore = defineStore('session', () => {
     return api('POST', '/playlist/create')
   }
 
+  // ---- the game ----
+  const loadDevices = async () => (await api('GET', '/game/devices')).devices
+  const startMusic = (deviceId) => api('POST', '/game/start', { deviceId })
+  const skipSong = () => api('POST', '/game/next')
+  const endGame = () => api('POST', '/game/end')
+  const vote = (votedForId) => api('POST', '/game/vote', { votedForId })
+
   async function leave() {
     try { await api('POST', '/rooms/leave') } catch { /* leaving must always work locally */ }
     clearSession()
@@ -101,6 +118,7 @@ export const useSessionStore = defineStore('session', () => {
 
   return {
     me, room, connection, ready, notice, inRoom, isHost,
-    init, createRoom, joinRoom, startGame, removePlayer, createPlaylist, leave,
+    serverNow, init, createRoom, joinRoom, startGame, removePlayer, createPlaylist,
+    loadDevices, startMusic, skipSong, endGame, vote, leave,
   }
 })
