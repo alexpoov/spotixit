@@ -1,0 +1,16 @@
+{
+  "name": "spotixit-server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Backend of spotixit: rooms, game logic, spotify proxy",
+  "scripts": {
+    "dev": "node --watch src/index.js",
+    "start": "node src/index.js"
+  },
+  "dependencies": {
+    "better-sqlite3": "^13.2.0",
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0"
+  }
+}

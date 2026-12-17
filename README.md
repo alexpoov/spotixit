@@ -129,3 +129,12 @@ Spotify's development mode limits the app **at most 5 different people that can 
 - Playlist creation (title dice, cover templates) and the playback of the whole playlist on the Host's spotify client.
 - A basic voting system with a timer and points.
 - Mobile-first only, no host screen yet.
+### Run locally
+
+```bash
+npm run install:all          # installs root, server/ and web/ dependencies
+cp server/.env.example server/.env   # then fill in the real values (never commit .env)
+npm run dev                  # backend on :3000, frontend on :5173 (proxies /api to the backend)
+```
+
+Open http://localhost:5173 - the head page should say "backend is alive".

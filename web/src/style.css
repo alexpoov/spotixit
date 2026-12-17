@@ -1,0 +1,15 @@
+/* web/src/style.css - global styles. Mobile-first: start small, add rules for wider screens later. */
+:root {
+  font-family: system-ui, 'Segoe UI', Roboto, sans-serif;
+  color-scheme: light dark;
+}
+
+body {
+  margin: 0;
+}
+
+main {
+  max-width: 480px;
+  margin: 0 auto;
+  padding: 1rem;
+}
