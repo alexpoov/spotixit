@@ -6,6 +6,11 @@ import { defineConfig } from 'vite'
 export default defineConfig({
   plugins: [vue()],
   server: {
+    // Listen on the IPv4 address 127.0.0.1 explicitly. By default Vite binds
+    // to "localhost", which on many machines means IPv6 only ([::1]), and then
+    // http://127.0.0.1:5173 is refused. We need 127.0.0.1 because Spotify
+    // redirects there and the login cookies must match.
+    host: '127.0.0.1',
     // In development the page is served by Vite on :5173 and the API lives on
     // :3000. The proxy forwards every /api/... request to the backend, so the
     // browser sees a single origin (no CORS problems) - just like nginx will
