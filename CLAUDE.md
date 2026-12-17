@@ -71,7 +71,7 @@ Legend: **[AGENT]** Claude does it alone. **[USER]** needs the user (accounts, s
 
 0.1 **[USER]** Register an app at https://developer.spotify.com/dashboard (the account must have Premium). Add redirect URIs: `http://127.0.0.1:3000/api/auth/callback` (local dev) and `https://alexpoov.com/spotixit/api/auth/callback` (production). Tick "Web API". Put the host account's email under "User management" (up to 5 hosts).
 0.2 **[USER]** Provide `SPOTIFY_CLIENT_ID` and `SPOTIFY_CLIENT_SECRET` by putting them into `server/.env` (Claude never needs to see them in chat). Decide the production domain.
-0.3 **[USER]** Confirm the open decisions: SQLite, SSE instead of websockets, Express, plain JS.
+0.3 **[USER]** ~~Confirm the open decisions: SQLite, SSE instead of websockets, Express, plain JS.~~ Done, confirmed.
 0.4 **[AGENT]** Scaffold `server/` (Express, `dotenv`, `better-sqlite3`) and `web/` (Vite + Vue + Pinia + router), `.gitignore`, `.env.example`, root `README` section "how to run locally".
 **Checkpoint:** `npm run dev` starts both; the page opens and calls `GET /api/health`.
 
@@ -147,7 +147,7 @@ Legend: **[AGENT]** Claude does it alone. **[USER]** needs the user (accounts, s
 
 ## Open questions (to be answered in review)
 
-1. SQLite OK for "sql", or do you want Postgres from day one?
-2. SSE OK instead of websockets? (One-way push + POSTs are enough for this game and easier to learn and to put behind nginx.)
-3. Poll-based song change detection + Host "next" fallback OK for the MVP playback?
-4. Should the Host also play (have songs and vote)? The plan assumes yes.
+Confirmed by the user: SQLite, SSE, Express, plain JS (no longer open).
+
+1. Poll-based song change detection + Host "next" fallback OK for the MVP playback?
+2. Should the Host also play (have songs and vote)? The plan assumes yes.
