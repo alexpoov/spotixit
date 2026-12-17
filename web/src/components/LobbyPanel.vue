@@ -4,13 +4,11 @@
 -->
 <script setup>
 import { ref, watch, computed } from 'vue'
-import { useRouter } from 'vue-router'
 import QRCode from 'qrcode'
 import { useSessionStore } from '../stores/session.js'
 import Avatar from './Avatar.vue'
 
 const session = useSessionStore()
-const router = useRouter()
 
 const error = ref('')
 const qr = ref('')
@@ -32,11 +30,6 @@ async function start() {
   } catch (err) {
     error.value = err.message
   }
-}
-
-async function leave() {
-  await session.leave()
-  router.replace('/')
 }
 </script>
 
@@ -69,8 +62,6 @@ async function leave() {
     <p v-else class="muted">Waiting for the host to start...</p>
 
     <p v-if="error" class="error">{{ error }}</p>
-
-    <button class="link" @click="leave">{{ session.isHost ? 'Close the game' : 'Leave' }}</button>
   </section>
 </template>
 
