@@ -8,17 +8,20 @@ import { ref, computed } from 'vue'
 import { useSessionStore } from '../stores/session.js'
 import StandingList from './StandingList.vue'
 import Avatar from './Avatar.vue'
+import PlaylistCover from './PlaylistCover.vue'
+import { sameRank } from '../lib/standing.js'
 
 const session = useSessionStore()
 const game = computed(() => session.room.game)
 const players = computed(() => session.room.players)
 const byId = (id) => players.value.find((p) => p.id === id)
 
-// Everybody with the top score wins (a tie is a shared win). Nobody "wins" with 0 points.
+// The winner is first in the standing: most points, and with equal points the one who guessed more songs.
+// Only players equal in BOTH share the win. Nobody "wins" with 0 points.
 const winners = computed(() => {
-  const top = game.value.standing[0]?.points ?? 0
-  if (top === 0) return []
-  return game.value.standing.filter((s) => s.points === top).map((s) => byId(s.playerId)).filter(Boolean)
+  const top = game.value.standing[0]
+  if (!top || top.points === 0) return []
+  return game.value.standing.filter((s) => sameRank(s, top)).map((s) => byId(s.playerId)).filter(Boolean)
 })
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
@@ -110,6 +113,7 @@ async function copyLink() {
 
     <div v-if="session.room.playlistUrl" class="playlist">
       <h2>Keep the music from tonight</h2>
+      <PlaylistCover v-if="session.room.playlistCover" />
       <a class="button primary" :href="session.room.playlistUrl" target="_blank" rel="noopener">Open the playlist in Spotify</a>
       <div class="copy">
         <input ref="linkInput" :value="session.room.playlistUrl" readonly aria-label="Playlist link" @focus="$event.target.select()" />

@@ -8,6 +8,7 @@ import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { useSessionStore } from '../stores/session.js'
 import Avatar from './Avatar.vue'
 import StandingList from './StandingList.vue'
+import { byRanking } from '../lib/standing.js'
 
 const session = useSessionStore()
 const game = computed(() => session.room.game)
@@ -24,11 +25,14 @@ const outcomeText = computed(() => ({
   none: 'Nobody guessed it - too mysterious! The author gets 0, everyone else 2.',
 }[reveal.value.outcome]))
 
-// "before": the standing without this round's points
+// "before": the standing without this round's points and correct guesses
 const before = computed(() =>
   game.value.standing
-    .map((s) => ({ ...s, points: s.points - (points.value[s.playerId] ?? 0) }))
-    .sort((a, b) => b.points - a.points || a.playerId - b.playerId),
+    .map((s) => {
+      const guessedNow = reveal.value.votes.some((v) => v.voterId === s.playerId && v.votedForId === reveal.value.authorId)
+      return { ...s, points: s.points - (points.value[s.playerId] ?? 0), guessed: s.guessed - (guessedNow ? 1 : 0) }
+    })
+    .sort(byRanking),
 )
 const shown = ref(before.value)
 const showGains = ref(false)
@@ -38,6 +42,8 @@ onMounted(() => {
   timer = setTimeout(() => { shown.value = game.value.standing; showGains.value = true }, 1200)
 })
 onBeforeUnmount(() => clearTimeout(timer))
+
+const isLast = computed(() => reveal.value.number >= game.value.totalRounds)
 
 const guessedRight = (vote) => vote.votedForId === reveal.value.authorId
 </script>
@@ -77,7 +83,9 @@ const guessedRight = (vote) => vote.votedForId === reveal.value.authorId
     <h2>Standing</h2>
     <StandingList :standing="shown" :players="players" :me-id="session.me.id" :gains="showGains ? points : null" />
 
-    <p v-if="game.phase === 'reveal'" class="muted next">The next song is about to start...</p>
+    <p v-if="game.phase === 'reveal'" class="muted next">
+      {{ isLast ? 'That was the last song! The final results come when it ends.' : 'The next song is about to start...' }}
+    </p>
   </section>
 </template>
 

@@ -39,6 +39,17 @@ async function logout() {
     <h1>spotixit</h1>
     <p class="muted">Add songs, guess who added them. Like Dixit, with music.</p>
 
+    <details class="howto">
+      <summary>How to play</summary>
+      <ol>
+        <li>You need 3 or more players. The host (with Spotify Premium) creates a game, everybody else joins with the 4-letter code or QR.</li>
+        <li>Everyone adds the same number of songs and locks their choice.</li>
+        <li>The playlist plays in random order. After each song, tap who you think added it. You can change your mind until the countdown ends.</li>
+        <li>Be recognisable, but not obvious! If some guess right, the author and the right guessers get 3 points. If everybody or nobody does, the author gets 0 and the rest get 2.</li>
+        <li>Most points wins (more correct guesses breaks a tie). Awards and the playlist come at the end.</li>
+      </ol>
+    </details>
+
     <p v-if="session.notice" class="banner">{{ session.notice }}</p>
     <p v-if="messages[loginStatus]" class="error">{{ messages[loginStatus] }}</p>
 

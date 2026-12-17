@@ -5,6 +5,7 @@
 <script setup>
 import { ref, onMounted } from 'vue'
 import { useSessionStore } from '../stores/session.js'
+import PlaylistCover from './PlaylistCover.vue'
 
 const session = useSessionStore()
 
@@ -48,6 +49,7 @@ onMounted(() => { if (session.isHost) refresh() })
 <template>
   <section>
     <h1>The playlist is ready</h1>
+    <PlaylistCover v-if="session.room.playlistCover" />
     <p v-if="session.room.playlistUrl">
       <a :href="session.room.playlistUrl" target="_blank" rel="noopener">Open it in Spotify</a>
     </p>

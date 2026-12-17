@@ -28,8 +28,15 @@ async function skip() {
   try { await session.skipSong() } catch (err) { error.value = err.message }
 }
 
+// Is this the last song of the playlist? (voting on it, or looking at its results)
+const lastSong = computed(() => (game.value.round?.number ?? game.value.reveal?.number ?? 0) >= game.value.totalRounds)
+
 async function end() {
-  if (!window.confirm('End the game now? The standing so far becomes the final one.')) return
+  // While a round is still being voted on, ending the game counts the votes so far: ask first.
+  const question = lastSong.value
+    ? 'Finish the game now? The votes so far are counted.'
+    : 'End the game now? The standing so far becomes the final one.'
+  if ((game.value.phase !== 'reveal' || !lastSong.value) && !window.confirm(question)) return
   error.value = ''
   try { await session.endGame() } catch (err) { error.value = err.message }
 }
@@ -59,8 +66,12 @@ const running = computed(() => ['waiting', 'voting', 'reveal'].includes(game.val
     <p v-if="running" class="actions">
       <button @click="showStanding = true">Standing</button>
       <template v-if="session.isHost">
-        <button @click="skip">Next song</button>
-        <button @click="end">End game</button>
+        <!-- nothing to skip to after the last song: the only way on is to finish -->
+        <button v-if="lastSong" @click="end">Finish the game</button>
+        <template v-else>
+          <button @click="skip">Next song</button>
+          <button @click="end">End game</button>
+        </template>
       </template>
     </p>
     <p v-else-if="session.isHost && game.phase === 'setup'" class="actions">
@@ -71,9 +82,11 @@ const running = computed(() => ['waiting', 'voting', 'reveal'].includes(game.val
     <!-- the standing, as a sheet that slides over the page -->
     <div v-if="showStanding" class="overlay" @click.self="showStanding = false">
       <div class="sheet">
-        <h2>Standing</h2>
+        <div class="sheet-head">
+          <h2>Standing</h2>
+          <button class="icon-close" aria-label="Close" @click="showStanding = false">&#10005;</button>
+        </div>
         <StandingList :standing="game.standing" :players="session.room.players" :me-id="session.me.id" />
-        <button class="primary" @click="showStanding = false">Close</button>
       </div>
     </div>
   </section>
@@ -100,9 +113,21 @@ const running = computed(() => ['waiting', 'voting', 'reveal'].includes(game.val
   max-width: 480px;
   max-height: 80vh;
   overflow-y: auto;
-  padding: 1rem 1rem 1.5rem;
+  padding: 0.5rem 1rem 1.5rem;
   border-radius: 20px 20px 0 0;
   background: Canvas;
   color: CanvasText;
+}
+.sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.icon-close {
+  border: none;
+  background: none;
+  font-size: 1.3rem;
+  line-height: 1;
+  padding: 0.4rem 0.6rem;
 }
 </style>
