@@ -50,8 +50,20 @@ export function createAuthRouter({ db, config, fetchFn = fetch }) {
     res.clearCookie(STATE_COOKIE, { path: config.cookiePath })
 
     if (error) return backToFrontend(res, 'denied') // user pressed "cancel" at Spotify
-    if (typeof code !== 'string' || !expected || state !== expected) {
-      return res.status(400).json({ error: 'invalid login state, please try again' })
+    if (typeof code !== 'string') {
+      return res.status(400).json({ error: 'missing code' })
+    }
+    if (!expected) {
+      // The usual cause in development: the login was started from
+      // http://localhost:5173, so the cookie belongs to "localhost" and is not
+      // sent to 127.0.0.1. Another cause: reloading the callback URL (the
+      // cookie is deleted after its first use).
+      return res.status(400).json({
+        error: 'login cookie missing: start the login again from http://127.0.0.1:5173 (not localhost)',
+      })
+    }
+    if (state !== expected) {
+      return res.status(400).json({ error: 'login state does not match, please start the login again' })
     }
 
     try {
