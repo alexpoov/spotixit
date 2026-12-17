@@ -87,7 +87,10 @@ const hasVoted = (player) => round.value.voted.includes(player.id)
 
     <p class="muted">
       {{ round.voted.length }} of {{ votersTotal }} have voted
-      <span v-if="!isAuthor && chosen" class="muted"> - you can still change yours</span>
+      <template v-if="open">
+        <template v-if="!isAuthor && chosen"> - you can change yours until the time is up</template>
+      </template>
+      <template v-else> - counting the votes...</template>
     </p>
     <p v-if="error" class="error">{{ error }}</p>
   </section>

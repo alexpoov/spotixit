@@ -8,8 +8,8 @@
 //      on who added the song. The voting deadline is the REAL end of the song
 //      minus 10 seconds (the song's start is worked out from Spotify's
 //      progress, so a late poll does not shift it).
-//   4. A round closes when everybody has voted or the deadline passes: points
-//      are calculated, stored, and everybody sees the reveal.
+//   4. A round closes at its deadline (never earlier, so votes can be changed
+//      until then): points are calculated, stored, and everybody sees the reveal.
 //   5. After the last song the game is finished.
 //
 // The engine never trusts the clocks of the phones, only this server's clock.
@@ -127,11 +127,9 @@ export function createEngine({
 
     q.saveVote.run(open.id, playerId, votedForId)
 
-    // Everybody except the author has voted: no need to wait for the deadline.
-    const voters = playerIds.filter((id) => id !== open.author_id)
-    const voted = new Set(q.votes.all(open.id).map((v) => v.voterId))
-    if (voters.every((id) => voted.has(id))) closeRound(open.id)
-    else hub.publish(roomId)
+    // The round does NOT close early when everybody has voted: everybody may
+    // change their mind until the deadline, and only then are the votes counted.
+    hub.publish(roomId)
   }
 
   // ---------------------------------------------------------------- playback

@@ -202,15 +202,20 @@ test('voting rules: no author vote, no self vote, no unknown player, changeable,
   } finally { t.close() }
 })
 
-test('everybody voted: the round closes at once with points, reveal and standing', async () => {
+test('votes are counted only at the deadline, even when everybody has voted: points, reveal and standing', async () => {
   const t = await start({ startedMusic: true })
   try {
     t.spotify.play('A1')
     await t.engine.tick(t.roomId)
 
     await t.vote('H', 'A') // right
-    assert.equal((await t.state('B')).game.phase, 'voting') // B has not voted yet
     await t.vote('B', 'H') // wrong
+    assert.equal((await t.state('B')).game.phase, 'voting') // everybody voted, but the round stays open
+    assert.equal((await t.vote('B', 'A')).status, 200)      // ...so a vote can still be changed
+    await t.vote('B', 'H')
+
+    t.clock.t += SONG_MS - 10_000 // the deadline
+    await t.engine.tick(t.roomId)
 
     const g = (await t.state('B')).game
     assert.equal(g.phase, 'reveal')
@@ -235,6 +240,8 @@ test('everybody guessed right: the author gets 0 and the others 2', async () => 
     await t.engine.tick(t.roomId)
     await t.vote('H', 'A')
     await t.vote('B', 'A')
+    t.clock.t += SONG_MS - 10_000
+    await t.engine.tick(t.roomId)
     const reveal = (await t.state('H')).game.reveal
     assert.equal(reveal.outcome, 'all')
     assert.deepEqual(reveal.points, { [t.players.H.id]: 2, [t.players.A.id]: 0, [t.players.B.id]: 2 })
@@ -305,14 +312,16 @@ test('the game finishes after the last song has ended', async () => {
       await t.engine.tick(t.roomId)
       const author = id[0]
       for (const voter of ['H', 'A', 'B'].filter((n) => n !== author)) await t.vote(voter, author)
-      if (id !== 'B1') t.clock.t += SONG_MS // this song ends
+      t.clock.t += SONG_MS - 10_000 // the voting deadline: the round closes
+      await t.engine.tick(t.roomId)
+      if (id !== 'B1') t.clock.t += 10_000 // this song ends, the next one begins
     }
-    // the last round is closed, but its song is still playing
+    // the last round is closed, but its song is still playing (10 s left)
     assert.equal((await t.state('A')).status, 'playing')
     await t.engine.tick(t.roomId)
     assert.equal((await t.state('A')).status, 'playing')
 
-    t.clock.t += SONG_MS // the last song ends
+    t.clock.t += 10_000 // the last song ends
     await t.engine.tick(t.roomId)
     const s = await t.state('A')
     assert.equal(s.status, 'finished')
