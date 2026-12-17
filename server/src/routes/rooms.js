@@ -19,7 +19,7 @@ import { createHostAuth } from '../auth/hostSession.js'
 import { createRateLimiter } from '../middleware/rateLimit.js'
 import { isValidAvatar, randomAvatar } from '../game/avatars.js'
 import { buildRoomState } from '../game/roomState.js'
-import { randomName, MAX_NAME_LENGTH } from '../game/playlistNames.js'
+import { MAX_NAME_LENGTH } from '../game/playlistNames.js'
 import { listCovers } from '../game/cover.js'
 
 const MAX_NICKNAME_LENGTH = 24
@@ -101,8 +101,9 @@ export function createRoomsRouter({ db, config, hub, joinLimiter = createRateLim
     const nickname = cleanNickname(b.nickname)
     const avatar = cleanAvatar(b.avatar)
 
-    // Playlist title: what the Host typed, or a random funny one. Cover: a template name, or none.
-    const playlistName = [...String(b.playlistName ?? '').trim()].slice(0, MAX_NAME_LENGTH).join('') || randomName(config.namesFile)
+    // Playlist title: required (the dice on the form is only a helper). Cover: a template name, or none.
+    const playlistName = [...String(b.playlistName ?? '').trim().replace(/\s+/g, ' ')].slice(0, MAX_NAME_LENGTH).join('')
+    if (!playlistName) throw new HttpError(400, 'give the playlist a name')
     const coverFile = b.coverFile ? String(b.coverFile) : null
     if (coverFile && !listCovers(config.coversDir).includes(coverFile)) throw new HttpError(400, 'unknown cover')
 

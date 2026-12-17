@@ -44,7 +44,7 @@ async function start({ searchImpl, searchLimiter } = {}) {
     return { status: res.status, body: await res.json().catch(() => null) }
   }
 
-  const host = (await call('POST', '/api/rooms', { cookie: hostCookie, body: { songsPerPlayer: 3, nickname: 'Host' } })).body
+  const host = (await call('POST', '/api/rooms', { cookie: hostCookie, body: { songsPerPlayer: 3, nickname: 'Host', playlistName: 'Test mix' } })).body
   const code = host.state.code
   const ann = (await call('POST', '/api/rooms/join', { body: { code, nickname: 'Ann' } })).body
 

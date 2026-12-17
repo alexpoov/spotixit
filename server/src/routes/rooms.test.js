@@ -36,7 +36,7 @@ async function start({ joinLimiter } = {}) {
 
   const createRoom = (extra = {}) => call('POST', '/api/rooms', {
     cookie: hostCookie,
-    body: { songsPerPlayer: 3, nickname: 'Host', ...extra },
+    body: { songsPerPlayer: 3, nickname: 'Host', playlistName: 'Test mix', ...extra },
   })
 
   return { db, base, call, createRoom, hostCookie, close: () => { server.closeAllConnections(); server.close() } }
@@ -49,6 +49,7 @@ test('creating a room needs the host login and valid settings', async () => {
     assert.equal((await t.createRoom({ songsPerPlayer: 0 })).status, 400)
     assert.equal((await t.createRoom({ nickname: '   ' })).status, 400)
     assert.equal((await t.createRoom({ avatar: 'not-an-avatar' })).status, 400)
+    assert.equal((await t.createRoom({ playlistName: '   ' })).status, 400) // the playlist name is required
 
     const ok = await t.createRoom({ showCover: false })
     assert.equal(ok.status, 201)

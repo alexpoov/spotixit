@@ -27,6 +27,16 @@ export function shuffled(items) {
   return a
 }
 
+/**
+ * The text under the playlist's title on Spotify: who played, when, and with what.
+ * Spotify's description limit is about 300 characters, so a long list is cut.
+ */
+export function describePlaylist(nicknames, dateText) {
+  const text = `Played by ${nicknames.join(', ')} on ${dateText}. Made with spotixit.`
+  const chars = [...text]
+  return chars.length <= 300 ? text : chars.slice(0, 299).join('') + '…'
+}
+
 const todayText = () => new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
 
 export function createPlaylistRouter({ db, config, hub, getSpotify, previewLimiter }) {
@@ -58,7 +68,7 @@ export function createPlaylistRouter({ db, config, hub, getSpotify, previewLimit
 
   const q = {
     room: db.prepare('SELECT * FROM rooms WHERE id = ?'),
-    players: db.prepare('SELECT id, locked FROM players WHERE room_id = ?'),
+    players: db.prepare('SELECT id, nickname, locked FROM players WHERE room_id = ? ORDER BY id'),
     songs: db.prepare('SELECT id, uri, position FROM songs WHERE room_id = ? ORDER BY id'),
     setPosition: db.prepare('UPDATE songs SET position = ? WHERE id = ?'),
     savePlaylist: db.prepare('UPDATE rooms SET playlist_id = ?, playlist_url = ? WHERE id = ?'),
@@ -98,7 +108,7 @@ export function createPlaylistRouter({ db, config, hub, getSpotify, previewLimit
       // 2. the playlist itself (skipped when a previous attempt already made it)
       let { playlist_id: playlistId, playlist_url: playlistUrl } = room
       if (!playlistId) {
-        const created = await spotify.createPlaylist(title, `Made with spotixit, ${dateText}`)
+        const created = await spotify.createPlaylist(title, describePlaylist(players.map((p) => p.nickname), dateText))
         playlistId = created.id
         playlistUrl = created.url
         q.savePlaylist.run(playlistId, playlistUrl, room.id) // saved at once, so a retry does not make a second one

@@ -10,6 +10,7 @@ import sharp from 'sharp'
 import { openDatabase } from '../db/index.js'
 import { loadConfig } from '../config.js'
 import { createApp } from '../app.js'
+import { describePlaylist } from './playlist.js'
 import { createHostSession, HOST_COOKIE } from '../auth/hostSession.js'
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'spotixit-'))
@@ -65,7 +66,7 @@ async function start({ lockAll = true, failure = {}, roomExtra = {} } = {}) {
     return { status: res.status, type, body: type.includes('json') ? await res.json() : Buffer.from(await res.arrayBuffer()) }
   }
 
-  const host = (await call('POST', '/api/rooms', { cookie: hostCookie, body: { songsPerPlayer: 3, nickname: 'Host', ...roomExtra } })).body
+  const host = (await call('POST', '/api/rooms', { cookie: hostCookie, body: { songsPerPlayer: 3, nickname: 'Host', playlistName: 'Test mix', ...roomExtra } })).body
   const ann = (await call('POST', '/api/rooms/join', { body: { code: host.state.code, nickname: 'Ann' } })).body
   await call('POST', '/api/rooms/start', { token: host.token })
   await call('GET', '/api/songs/search?q=hello', { token: host.token }) // fills the track memory
@@ -97,14 +98,21 @@ test('cover preview: needs the host login, returns a JPEG, refuses unknown files
   } finally { t.close() }
 })
 
-test('creating a room validates the cover and falls back to a random name', async () => {
+test('the playlist description names the players, the date and the service', () => {
+  assert.equal(describePlaylist(['Alex', 'Ann', 'Bob'], '17 Dec 2026'), 'Played by Alex, Ann, Bob on 17 Dec 2026. Made with spotixit.')
+  const many = describePlaylist(Array.from({ length: 12 }, (_, i) => `${'x'.repeat(24)}${i}`), '17 Dec 2026')
+  assert.ok([...many].length <= 300)
+  assert.ok(many.endsWith('…'))
+})
+
+test('creating a room: the name is required, the cover is validated', async () => {
   const bad = await start({ roomExtra: {} })
   try {
     const hostCookie = bad.hostCookie
     const r = await bad.call('POST', '/api/rooms', { cookie: hostCookie, body: { songsPerPlayer: 3, nickname: 'H', coverFile: '../../etc/passwd' } })
     assert.equal(r.status, 400)
-    const ok = await bad.call('POST', '/api/rooms', { cookie: hostCookie, body: { songsPerPlayer: 3, nickname: 'H' } })
-    assert.equal(ok.body.state.settings.playlistName, 'Dice Name One') // random name, since none was typed
+    const noName = await bad.call('POST', '/api/rooms', { cookie: hostCookie, body: { songsPerPlayer: 3, nickname: 'H' } })
+    assert.equal(noName.status, 400)
     const named = await bad.call('POST', '/api/rooms', { cookie: hostCookie, body: { songsPerPlayer: 3, nickname: 'H', playlistName: '  My Mix  ' } })
     assert.equal(named.body.state.settings.playlistName, 'My Mix')
   } finally { bad.close() }
@@ -120,6 +128,7 @@ test('create: shuffles once, makes the playlist with all songs, uploads the cove
 
     assert.deepEqual(t.log.map((l) => l[0]), ['createPlaylist', 'setItems', 'uploadCover'])
     assert.equal(t.log[0][1], 'Friday Mix')
+    assert.match(t.log[0][2], /^Played by Host, Ann on \d{1,2} \w{3} \d{4}\. Made with spotixit\.$/)
 
     // all 6 songs, each exactly once, in the order that was saved as `position`
     const sent = t.log[1][2]

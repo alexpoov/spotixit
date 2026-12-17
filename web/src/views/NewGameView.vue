@@ -55,8 +55,6 @@ onMounted(async () => {
     router.replace('/')
     return
   }
-  await rollDice() // start with a funny name that can be edited
-  previewTitle.value = playlistName.value
   try {
     covers.value = (await api('GET', '/playlist/covers')).covers
     coverFile.value = covers.value[0] ?? ''
@@ -109,7 +107,7 @@ async function submit() {
         <label>
           Name
           <span class="name-row">
-            <input v-model="playlistName" maxlength="100" placeholder="Give it a name" />
+            <input v-model="playlistName" maxlength="100" placeholder="e.g. Friday night" required />
             <button type="button" class="dice" title="Roll a funny name" @click="rollDice">&#127922;</button>
           </span>
         </label>
