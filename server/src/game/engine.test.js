@@ -60,6 +60,7 @@ async function start({ songsPer = 2, show = [1, 1, 1], startedMusic = false } = 
     getDevices: async () => [{ id: 'dev1', name: 'Kitchen', type: 'Speaker', isActive: true }],
     startPlaylist: async (...args) => { spotify.calls.push(['startPlaylist', ...args]); if (spotify.startError) throw spotify.startError },
     skipNext: async (...args) => { spotify.calls.push(['skipNext', ...args]) },
+    pause: async (...args) => { spotify.calls.push(['pause', ...args]) },
     getNowPlaying: async () => spotify.nowPlaying,
   }
   /** Pretend that Spotify plays `trackId`, `progressMs` into the song. */
@@ -350,5 +351,55 @@ test('the host can skip and end the game; others cannot', async () => {
     assert.equal(s.status, 'finished')
     assert.equal(t.db.prepare('SELECT closed FROM rounds').get().closed, 1) // the open round was closed too
     assert.equal((await t.vote('B', 'H')).status, 409)
+  } finally { t.close() }
+})
+
+test('"next song" is refused on the last song, and finishing pauses the music', async () => {
+  const t = await start({ songsPer: 1, startedMusic: true }) // 3 songs
+  try {
+    t.spotify.play('H1')
+    await t.engine.tick(t.roomId)
+    assert.equal((await t.call('POST', '/api/game/next', { token: t.players.H.token })).status, 200) // not the last yet
+
+    t.clock.t += 60_000
+    t.spotify.play('A1')
+    await t.engine.tick(t.roomId)
+    t.clock.t += 60_000
+    t.spotify.play('B1') // the last song
+    await t.engine.tick(t.roomId)
+
+    const refused = await t.call('POST', '/api/game/next', { token: t.players.H.token })
+    assert.equal(refused.status, 409)
+    assert.match(refused.body.error, /last song/)
+    assert.equal(t.spotify.calls.filter((c) => c[0] === 'skipNext').length, 1) // Spotify was not asked again
+
+    assert.equal((await t.call('POST', '/api/game/end', { token: t.players.H.token })).status, 200)
+    await new Promise((resolve) => setImmediate(resolve)) // the pause is sent in the background
+    assert.deepEqual(t.spotify.calls.at(-1), ['pause', 'dev1'])
+  } finally { t.close() }
+})
+
+test('standing: "guessed" is counted, and breaks ties in points', async () => {
+  const t = await start({ songsPer: 1, startedMusic: true })
+  try {
+    const closeRound = async () => { t.clock.t += SONG_MS - 10_000; await t.engine.tick(t.roomId) }
+
+    // round 1, H's song: A guesses right, B is wrong -> mixed: H 3, A 3, B 0
+    t.spotify.play('H1'); await t.engine.tick(t.roomId)
+    await t.vote('A', 'H'); await t.vote('B', 'A')
+    await closeRound(); t.clock.t += 10_000
+
+    // round 2, B's song: nobody guesses right -> none: H 2, A 2 (B, the author, 0)
+    t.spotify.play('B1'); await t.engine.tick(t.roomId)
+    await t.vote('H', 'A'); await t.vote('A', 'H')
+    await closeRound()
+
+    // H and A both have 5 points. A guessed 1 song right, H none: A ranks first, although H joined first.
+    const standing = (await t.state('B')).game.standing
+    assert.deepEqual(standing.map((s) => [s.playerId, s.points, s.guessed]), [
+      [t.players.A.id, 5, 1],
+      [t.players.H.id, 5, 0],
+      [t.players.B.id, 0, 0],
+    ])
   } finally { t.close() }
 })

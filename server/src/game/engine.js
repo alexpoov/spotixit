@@ -167,6 +167,8 @@ export function createEngine({
   async function skip(roomId) {
     const room = q.room.get(roomId)
     if (!room || room.status !== 'playing' || !room.device_id) throw new HttpError(409, 'the music is not playing')
+    // After the last song there is nothing to skip to (Spotify would just restart or stop): finish the game instead.
+    if (q.roundCount.get(roomId).n >= q.songCount.get(roomId).n) throw new HttpError(409, 'this is the last song: finish the game instead')
     await getSpotify(room.host_spotify_id).skipNext(room.device_id)
     if (autoTimers) setTimeout(() => tick(roomId), 1200).unref()
   }
@@ -223,10 +225,20 @@ export function createEngine({
 
   /** Ends the game (also used by the Host's "End game" button). */
   function finish(roomId) {
+    const room = q.room.get(roomId)
     closeOpenRound(roomId)
     stopPolling(roomId)
     q.setStatus.run('finished', roomId)
     hub.publish(roomId)
+    pauseQuietly(room)
+  }
+
+  /** Stops the music when the game ends (it would otherwise play on, or start over). Failure is not a problem. */
+  function pauseQuietly(room) {
+    if (!room?.device_id) return
+    Promise.resolve()
+      .then(() => getSpotify(room.host_spotify_id).pause(room.device_id))
+      .catch((err) => console.error('could not pause at the end of the game:', err.message))
   }
 
   // ----------------------------------------------------------------- polling

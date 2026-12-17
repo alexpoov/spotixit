@@ -194,3 +194,20 @@ test('the host can remove a player; the player is thrown out, others are updated
     assert.equal((await t.call('GET', '/api/rooms/me', { token: t.host.token })).body.state.players.length, 1)
   } finally { t.close() }
 })
+
+test('the cover is kept and shown to the players of the game (even if the Spotify upload fails)', async () => {
+  const t = await start({ failure: { cover: true }, roomExtra: { coverFile: 'blue.jpg' } })
+  try {
+    assert.equal((await t.call('GET', '/api/playlist/cover')).status, 401) // needs a token
+    assert.equal((await t.call('GET', '/api/playlist/cover', { token: t.ann.token })).status, 404) // not made yet
+    assert.equal((await t.call('GET', '/api/rooms/me', { token: t.ann.token })).body.state.playlistCover, false)
+
+    await t.call('POST', '/api/playlist/create', { token: t.host.token })
+
+    const cover = await t.call('GET', '/api/playlist/cover', { token: t.ann.token })
+    assert.equal(cover.status, 200)
+    assert.match(cover.type, /image\/jpeg/)
+    assert.equal((await sharp(cover.body).metadata()).width, 640)
+    assert.equal((await t.call('GET', '/api/rooms/me', { token: t.ann.token })).body.state.playlistCover, true)
+  } finally { t.close() }
+})

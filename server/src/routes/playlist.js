@@ -6,6 +6,7 @@
 //   GET  /api/playlist/covers           names of the cover templates
 //   GET  /api/playlist/covers/files/x  the raw template picture (for thumbnails)
 //   GET  /api/playlist/covers/preview   the cover with a title drawn on it (JPEG)
+//   GET  /api/playlist/cover            the cover of my game's playlist (JPEG)
 //   POST /api/playlist/create           Host: shuffle, create the playlist, upload the cover
 
 import express, { Router } from 'express'
@@ -66,6 +67,13 @@ export function createPlaylistRouter({ db, config, hub, getSpotify, previewLimit
     res.type('jpeg').set('Cache-Control', 'private, max-age=60').send(jpeg)
   })
 
+  // The cover of MY game. Players load it with fetch() and the token header; an <img src> tag cannot send headers.
+  router.get('/cover', playerAuth, (req, res) => {
+    const cover = q.getCover.get(req.room.id)
+    if (!cover) throw new HttpError(404, 'no cover')
+    res.type('jpeg').set('Cache-Control', 'private, max-age=3600').send(cover.jpeg)
+  })
+
   const q = {
     room: db.prepare('SELECT * FROM rooms WHERE id = ?'),
     players: db.prepare('SELECT id, nickname, locked FROM players WHERE room_id = ? ORDER BY id'),
@@ -73,6 +81,8 @@ export function createPlaylistRouter({ db, config, hub, getSpotify, previewLimit
     setPosition: db.prepare('UPDATE songs SET position = ? WHERE id = ?'),
     savePlaylist: db.prepare('UPDATE rooms SET playlist_id = ?, playlist_url = ? WHERE id = ?'),
     setStatus: db.prepare('UPDATE rooms SET status = ? WHERE id = ?'),
+    saveCover: db.prepare('INSERT OR REPLACE INTO room_covers (room_id, jpeg) VALUES (?, ?)'),
+    getCover: db.prepare('SELECT jpeg FROM room_covers WHERE room_id = ?'),
   }
 
   // Creating takes a few seconds (several Spotify calls). If the Host double-taps
@@ -118,14 +128,16 @@ export function createPlaylistRouter({ db, config, hub, getSpotify, previewLimit
       await spotify.setItems(playlistId, ordered.map((s) => s.uri))
 
       // 4. the cover. If this fails the game still works, just with Spotify's default cover.
-      let coverUploaded = true
+      //    The picture is saved first, so the app can show it even if the upload to Spotify fails.
+      let coverUploaded = false
       try {
         const jpeg = await renderCover({ templatePath: resolveCover(config.coversDir, room.cover_file), title, dateText })
         if (jpeg.length > MAX_COVER_BYTES) throw new Error('cover too big')
+        q.saveCover.run(room.id, jpeg)
         await spotify.uploadCover(playlistId, jpeg)
+        coverUploaded = true
       } catch (err) {
-        coverUploaded = false
-        console.error('cover upload failed (continuing without it):', err.message)
+        console.error('cover step failed (continuing without it):', err.message)
       }
 
       // 5. done: the game can move on

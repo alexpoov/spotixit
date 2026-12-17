@@ -28,6 +28,7 @@ export function buildRoomState(db, config, roomId, isOnline = () => false, viewe
     status: room.status,
     minPlayers: config.minPlayers,
     playlistUrl: room.playlist_url, // set once the playlist exists
+    playlistCover: !!db.prepare('SELECT 1 FROM room_covers WHERE room_id = ?').get(roomId), // is there a cover picture to show?
     settings: {
       songsPerPlayer: room.songs_per_player,
       showTitle: room.show_title === 1,
@@ -71,12 +72,19 @@ function buildGame(db, room, now) {
   else if (last) phase = 'reveal'                           // between two songs: results of the last one
   else phase = 'waiting'                                    // music started, first song not seen yet
 
+  // The ranking: most points first. `guessed` = how many songs the player guessed right;
+  // it breaks ties (more correct guesses ranks higher). Players equal in both share a rank.
   const standing = db.prepare(`
-    SELECT p.id AS playerId, COALESCE(SUM(rp.points), 0) AS points
+    SELECT p.id AS playerId,
+           COALESCE(SUM(rp.points), 0) AS points,
+           (SELECT COUNT(*) FROM votes v
+              JOIN rounds r ON r.id = v.round_id AND r.closed = 1
+              JOIN songs s ON s.id = r.song_id
+             WHERE v.voter_id = p.id AND v.voted_for_id = s.player_id) AS guessed
     FROM players p LEFT JOIN round_points rp ON rp.player_id = p.id
     WHERE p.room_id = ?
     GROUP BY p.id
-    ORDER BY points DESC, p.id`).all(room.id)
+    ORDER BY points DESC, guessed DESC, p.id`).all(room.id)
 
   const game = {
     phase,
