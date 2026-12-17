@@ -4,23 +4,25 @@
 // Flask comparison: this file is like the `app = Flask(__name__)` + `app.run()`
 // pair. In Express, `app.get(path, handler)` plays the role of `@app.route`.
 
+import './loadEnv.js' // MUST stay the first import: it fills process.env from .env
 import express from 'express'
-import dotenv from 'dotenv'
-import { fileURLToPath } from 'node:url'
-import path from 'node:path'
+import cookieParser from 'cookie-parser'
+import { loadConfig } from './config.js'
+import { getDb } from './db/index.js'
+import { createAuthRouter } from './routes/auth.js'
 
-// Load variables from server/.env into `process.env` (like python-dotenv).
-// We build the path from this file's location, so it works no matter which
-// folder the command is started from. (ES modules have no __dirname, hence
-// the fileURLToPath dance.)
-const here = path.dirname(fileURLToPath(import.meta.url))
-dotenv.config({ path: path.join(here, '..', '.env') })
+const config = loadConfig() // stops here with a clear message if .env is incomplete
+const db = getDb()
 
 const app = express()
 
-// Middleware: a function that runs for every request before the route handler.
-// This one parses JSON bodies into `req.body` (Flask: `request.get_json()`).
-app.use(express.json())
+// We sit behind nginx, which terminates HTTPS. Without this Express thinks every
+// request is plain http and refuses to set `Secure` cookies.
+app.set('trust proxy', 1)
+
+// Middleware: functions that run for every request before the route handler.
+app.use(express.json())  // JSON body -> req.body (Flask: request.get_json())
+app.use(cookieParser())  // "Cookie: a=1; b=2" -> req.cookies = { a: '1', b: '2' }
 
 // Health check: used to see that the server is alive, and by the web app
 // in phase 0 to prove that the frontend can reach the backend.
@@ -28,9 +30,11 @@ app.get('/api/health', (req, res) => {
   res.json({ ok: true, time: new Date().toISOString() })
 })
 
-// PORT comes from .env (or defaults to 3000). We listen only on 127.0.0.1:
-// nginx runs on the same machine and is the only one that should talk to us.
-const port = Number(process.env.PORT) || 3000
-app.listen(port, '127.0.0.1', () => {
-  console.log(`spotixit server listening on http://127.0.0.1:${port}`)
+// Mount the router: its '/login' becomes '/api/auth/login'.
+app.use('/api/auth', createAuthRouter({ db, config }))
+
+// We listen only on 127.0.0.1: nginx runs on the same machine and is the only
+// one that should talk to us.
+app.listen(config.port, '127.0.0.1', () => {
+  console.log(`spotixit server listening on http://127.0.0.1:${config.port}`)
 })

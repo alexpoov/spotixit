@@ -2,16 +2,18 @@
 // Tests for the migration runner. Run with `npm test` (Node's built-in test runner).
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
 import { openDatabase } from './index.js'
 
 test('migrations create the schema and are applied only once', () => {
   const db = openDatabase(':memory:')
   const tables = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((r) => r.name)
-  for (const t of ['rooms', 'players', 'songs', 'rounds', 'votes', 'spotify_accounts']) {
+  for (const t of ['rooms', 'players', 'songs', 'rounds', 'votes', 'spotify_accounts', 'host_sessions']) {
     assert.ok(tables.includes(t), `missing table ${t}`)
   }
   const count = db.prepare('SELECT COUNT(*) AS n FROM schema_migrations').get().n
-  assert.equal(count, 1)
+  // every .sql file in migrations/ is recorded exactly once
+  assert.equal(count, fs.readdirSync('migrations').filter((f) => f.endsWith('.sql')).length)
 })
 
 test('foreign keys are enforced and deleting a room cascades', () => {
