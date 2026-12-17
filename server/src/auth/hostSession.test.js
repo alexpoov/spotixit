@@ -23,7 +23,7 @@ test('a valid cookie gives the host, a missing / unknown / expired one gives 401
 
   const req = { cookies: { [HOST_COOKIE]: token } }
   assert.ok(run(createHostAuth(db, () => t0 + 5), req).next)
-  assert.equal(req.host.displayName, 'Host Name')
+  assert.equal(req.hostAccount.displayName, 'Host Name')
 
   assert.equal(run(createHostAuth(db), { cookies: {} }).res.code, 401)
   assert.equal(run(createHostAuth(db), { cookies: { [HOST_COOKIE]: 'nope' } }).res.code, 401)

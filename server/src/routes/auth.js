@@ -92,7 +92,7 @@ export function createAuthRouter({ db, config, fetchFn = fetch }) {
   })
 
   router.get('/me', hostAuth, (req, res) => {
-    res.json({ displayName: req.host.displayName })
+    res.json({ displayName: req.hostAccount.displayName })
   })
 
   router.post('/logout', (req, res) => {

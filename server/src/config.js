@@ -3,6 +3,11 @@
 // If something required is missing we stop at startup with a clear message
 // (variable NAMES only, never values) instead of failing in the middle of a login.
 
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const here = path.dirname(fileURLToPath(import.meta.url))
+
 const REQUIRED = [
   'SPOTIFY_CLIENT_ID',
   'SPOTIFY_CLIENT_SECRET',
@@ -26,6 +31,11 @@ export function loadConfig(env = process.env) {
 
   return {
     port: Number(env.PORT) || 3000,
+    // A game needs at least 3 people. For testing alone, put MIN_PLAYERS=1 in .env.
+    minPlayers: Number(env.MIN_PLAYERS) || 3,
+    maxPlayers: 12,
+    // Folder with the avatar gifs picked by the user (see assets/avatars).
+    avatarsDir: env.AVATARS_DIR || path.join(here, '..', '..', 'assets', 'avatars'),
     isProduction: env.NODE_ENV === 'production',
     spotify: {
       clientId: env.SPOTIFY_CLIENT_ID,

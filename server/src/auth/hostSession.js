@@ -36,7 +36,8 @@ export function hostCookieOptions(config) {
 }
 
 /**
- * Middleware: requires a logged-in Host. Sets req.host = { spotifyId, displayName }.
+ * Middleware: requires a logged-in Host. Sets req.hostAccount = { spotifyId, displayName }.
+ * (Not `req.host`: in Express 5 that is a built-in read-only property.)
  * Needs cookie-parser before it (that is what fills req.cookies).
  */
 export function createHostAuth(db, now = () => Date.now()) {
@@ -52,7 +53,7 @@ export function createHostAuth(db, now = () => Date.now()) {
     if (!row || row.expires_at < now()) {
       return res.status(401).json({ error: 'not logged in' })
     }
-    req.host = { spotifyId: row.host_spotify_id, displayName: row.display_name }
+    req.hostAccount = { spotifyId: row.host_spotify_id, displayName: row.display_name }
     next()
   }
 }
