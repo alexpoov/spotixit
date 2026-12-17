@@ -6,7 +6,7 @@
 import { ref, watch, computed } from 'vue'
 import QRCode from 'qrcode'
 import { useSessionStore } from '../stores/session.js'
-import Avatar from './Avatar.vue'
+import PlayerList from './PlayerList.vue'
 
 const session = useSessionStore()
 
@@ -22,6 +22,12 @@ watch(joinLink, async (link) => {
 }, { immediate: true })
 
 const enough = computed(() => session.room.players.length >= session.room.minPlayers)
+
+async function remove(player) {
+  if (window.confirm(`Remove ${player.nickname} from the game?`)) {
+    await session.removePlayer(player.id).catch((err) => { error.value = err.message })
+  }
+}
 
 async function start() {
   error.value = ''
@@ -41,17 +47,12 @@ async function start() {
     <p class="muted small">{{ joinLink }}</p>
 
     <h2>Players ({{ session.room.players.length }})</h2>
-    <ul class="players">
-      <li v-for="p in session.room.players" :key="p.id">
-        <Avatar :avatar="p.avatar" :size="40" />
-        <span class="name">
-          {{ p.nickname }}
-          <small v-if="p.isHost" class="muted">(host)</small>
-          <small v-if="p.id === session.me.id" class="muted">(you)</small>
-        </span>
-        <span class="dot" :class="{ on: p.online }" :title="p.online ? 'online' : 'offline'"></span>
-      </li>
-    </ul>
+    <PlayerList
+      :players="session.room.players"
+      :me-id="session.me.id"
+      :can-remove="session.isHost"
+      @remove="remove"
+    />
 
     <div v-if="session.isHost">
       <p v-if="!enough" class="muted">
@@ -83,28 +84,5 @@ async function start() {
   font-size: 0.7rem;
   word-break: break-all;
   text-align: center;
-}
-.players {
-  list-style: none;
-  padding: 0;
-  margin: 0 0 1rem;
-}
-.players li {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  padding: 0.4rem 0;
-}
-.name {
-  flex: 1;
-}
-.dot {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: #888;
-}
-.dot.on {
-  background: #1db954;
 }
 </style>

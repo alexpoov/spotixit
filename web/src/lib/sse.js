@@ -21,11 +21,12 @@ import { apiUrl, getToken } from './api.js'
  * @param {object} handlers
  * @param {(state: object) => void} handlers.onState        a new room snapshot arrived
  * @param {() => void}              handlers.onClosed       the room was closed by the Host
+ * @param {() => void}              handlers.onRemoved      the Host removed this player
  * @param {() => void}              handlers.onUnauthorized the token is no longer valid
  * @param {(status: 'connecting'|'online'|'offline') => void} handlers.onStatus
  * @returns {{ stop: () => void }}
  */
-export function openEventStream({ onState, onClosed, onUnauthorized, onStatus }) {
+export function openEventStream({ onState, onClosed, onRemoved, onUnauthorized, onStatus }) {
   let stopped = false
   let controller = null   // lets us abort the current fetch
   let wake = null         // lets us end the waiting between attempts early
@@ -69,6 +70,7 @@ export function openEventStream({ onState, onClosed, onUnauthorized, onStatus })
             const data = /^data: (.*)$/m.exec(block)?.[1]
             if (event === 'state' && data) onState(JSON.parse(data))
             if (event === 'closed') { onClosed(); stopped = true; return }
+            if (event === 'removed') { onRemoved(); stopped = true; return }
             // lines starting with ":" are heartbeats and have neither event nor data: ignored
           }
         }

@@ -110,9 +110,9 @@ Legend: **[AGENT]** Claude does it alone. **[USER]** needs the user (accounts, s
 
 ### Phase 5 - Playlist creation
 
-5.1 **[USER]** Make 3-6 cover templates (square JPEG, resized to under 256 KB) into `assets/covers/`. Write ~30 funny playlist names (or ask Claude to draft them and edit).
-5.2 **[AGENT]** Dice button (random funny name), cover picker, optional upload (resize + compress to < 256 KB with `sharp`), templates get the title and the date drawn on the fly.
-5.3 **[AGENT]** On "all locked": shuffle once, save `position`, create the playlist, add songs in that order, upload the cover, store `playlist_id` / `playlist_url`.
+5.1 **[USER]** (in progress: 3 draft names in `assets/playlist-names.txt` to be rewritten, 1 test cover in `assets/covers/`) Make 3-6 cover templates (square JPEG, resized to under 256 KB) into `assets/covers/`. Write ~30 funny playlist names (or ask Claude to draft them and edit).
+5.2 **[AGENT]** (done, except uploading an own picture, which moved to the backlog) Dice button (random funny name), cover picker, optional upload (resize + compress to < 256 KB with `sharp`), templates get the title and the date drawn on the fly.
+5.3 **[AGENT]** (done, safe to retry after a failure) On "all locked": shuffle once, save `position`, create the playlist, add songs in that order, upload the cover, store `playlist_id` / `playlist_url`.
 **Checkpoint:** the playlist shows up in the user's Spotify with the right songs and cover. (The cover upload is known to be flaky, so test it early and fall back to no cover with a warning.)
 
 ### Phase 6 - Game
@@ -131,7 +131,7 @@ Legend: **[AGENT]** Claude does it alone. **[USER]** needs the user (accounts, s
 
 ### Phase 8 - Deployment
 
-8.1 **[USER]** Prepare the server: Node LTS, a domain / subdomain pointing to it, Let's Encrypt (certbot).
+8.1 **[USER]** Prepare the server: Node LTS, a font for the cover text (`sudo apt install fonts-dejavu-core`), a domain / subdomain pointing to it, Let's Encrypt (certbot).
 8.2 **[BOTH]** Claude drafts `deploy/nginx.conf` (HTTPS, static files from `web/dist`, proxy `/api`, SSE needs `proxy_buffering off` and a long `proxy_read_timeout`) and a `systemd` unit or `pm2` config. The user reviews and applies them.
 8.3 **[USER]** Put production values in the server's `.env`; add the production redirect URI in the Spotify dashboard (done in 0.1 if the domain was known).
 8.4 **[BOTH]** Smoke test on the real domain from a phone on mobile data.
@@ -141,6 +141,7 @@ Legend: **[AGENT]** Claude does it alone. **[USER]** needs the user (accounts, s
 - Host screen (big-screen view with the timer and the reveal).
 - Smarter playback sync / per-song control, drift compensation.
 - Reordering the final playlist, "save for everyone" helpers.
+- Upload an own cover picture when creating a game.
 - Own gif picker (Tenor / Giphy) instead of a fixed folder.
 - Configurable points (e.g. 1 instead of 2 for all / nobody).
 - Postgres instead of SQLite if it ever needs it.

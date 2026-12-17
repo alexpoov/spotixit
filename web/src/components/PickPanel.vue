@@ -11,6 +11,7 @@ import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { api } from '../lib/api.js'
 import { useSessionStore } from '../stores/session.js'
 import SongRow from './SongRow.vue'
+import PlayerList from './PlayerList.vue'
 
 const session = useSessionStore()
 
@@ -20,6 +21,7 @@ const searching = ref(false)
 const picks = ref([])         // my chosen songs
 const limit = ref(0)          // N songs per player
 const error = ref('')
+const creating = ref(false)  // the Host pressed "Create playlist" and Spotify is working
 
 // Whether I am locked comes from the live room state, so it is the same on all my tabs.
 const players = computed(() => session.room.players)
@@ -94,6 +96,19 @@ async function remove(song) {
   })
 }
 
+async function createPlaylist() {
+  creating.value = true
+  // On success the room status becomes 'playing' via the live stream and this screen is replaced.
+  await attempt(() => session.createPlaylist())
+  creating.value = false
+}
+
+async function removePlayer(player) {
+  if (window.confirm(`Remove ${player.nickname} from the game? Their songs will be removed too.`)) {
+    await attempt(() => session.removePlayer(player.id))
+  }
+}
+
 const lock = () => attempt(() => api('POST', '/songs/lock')) // the new state comes through the live stream
 const unlock = () => attempt(() => api('POST', '/songs/unlock'))
 </script>
@@ -110,10 +125,14 @@ const unlock = () => attempt(() => api('POST', '/songs/unlock'))
     <!-- LOCKED: waiting for the others -->
     <div v-if="locked">
       <p><strong>Your choice is locked.</strong> Waiting for the others ({{ lockedCount }} of {{ players.length }} locked).</p>
-      <p v-if="allLocked && session.isHost" class="banner">
-        Everybody is locked in. (Creating the playlist and starting the game comes in the next step.)
-      </p>
-      <button @click="unlock">Change my picks</button>
+      <div v-if="allLocked && session.isHost" class="banner">
+        <p>Everybody is locked in. Ready?</p>
+        <button class="primary" :disabled="creating" @click="createPlaylist">
+          {{ creating ? 'Creating the playlist...' : 'Shuffle and create the playlist' }}
+        </button>
+      </div>
+      <p v-else-if="allLocked" class="muted">Waiting for the host to create the playlist...</p>
+      <button v-if="!creating" @click="unlock">Change my picks</button>
     </div>
 
     <!-- PICKING -->
@@ -151,6 +170,15 @@ const unlock = () => attempt(() => api('POST', '/songs/unlock'))
 
       <button class="primary" :disabled="picks.length !== limit" @click="lock">Lock my choice</button>
     </div>
+
+    <h2>Players</h2>
+    <PlayerList
+      :players="players"
+      :me-id="session.me.id"
+      show-locked
+      :can-remove="session.isHost"
+      @remove="removePlayer"
+    />
 
     <p v-if="error" class="error">{{ error }}</p>
   </section>

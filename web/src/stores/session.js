@@ -17,7 +17,7 @@ export const useSessionStore = defineStore('session', () => {
   const room = ref(null)          // the latest snapshot from the server (null = not in a room)
   const connection = ref('idle')  // 'idle' | 'connecting' | 'online' | 'offline'
   const ready = ref(false)        // true once we have checked whether a saved session exists
-  const closedByHost = ref(false) // show "the host ended the game" on the home page
+  const notice = ref('')          // a message for the home page, e.g. "The host ended the game."
 
   let stream = null
 
@@ -29,7 +29,8 @@ export const useSessionStore = defineStore('session', () => {
     stream = openEventStream({
       onState: (state) => { room.value = state },
       onStatus: (status) => { connection.value = status },
-      onClosed: () => { clearSession(); closedByHost.value = true },
+      onClosed: () => { clearSession(); notice.value = 'The host ended the game.' },
+      onRemoved: () => { clearSession(); notice.value = 'The host removed you from the game.' },
       onUnauthorized: () => clearSession(),
     })
   }
@@ -64,7 +65,7 @@ export const useSessionStore = defineStore('session', () => {
     setToken(data.token)
     me.value = { id: data.playerId, nickname, avatar, isHost: isHostPlayer }
     room.value = data.state
-    closedByHost.value = false
+    notice.value = ''
     startStream()
   }
 
@@ -84,10 +85,22 @@ export const useSessionStore = defineStore('session', () => {
     await api('POST', '/rooms/start')
   }
 
+  async function removePlayer(playerId) {
+    await api('POST', `/rooms/players/${playerId}/remove`)
+  }
+
+  /** Host: shuffle, create the playlist on Spotify (takes a few seconds). */
+  function createPlaylist() {
+    return api('POST', '/playlist/create')
+  }
+
   async function leave() {
     try { await api('POST', '/rooms/leave') } catch { /* leaving must always work locally */ }
     clearSession()
   }
 
-  return { me, room, connection, ready, closedByHost, inRoom, isHost, init, createRoom, joinRoom, startGame, leave }
+  return {
+    me, room, connection, ready, notice, inRoom, isHost,
+    init, createRoom, joinRoom, startGame, removePlayer, createPlaylist, leave,
+  }
 })

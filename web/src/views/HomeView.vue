@@ -39,7 +39,7 @@ async function logout() {
     <h1>spotixit</h1>
     <p class="muted">Add songs, guess who added them. Like Dixit, with music.</p>
 
-    <p v-if="session.closedByHost" class="banner">The host ended the game.</p>
+    <p v-if="session.notice" class="banner">{{ session.notice }}</p>
     <p v-if="messages[loginStatus]" class="error">{{ messages[loginStatus] }}</p>
 
     <section>
