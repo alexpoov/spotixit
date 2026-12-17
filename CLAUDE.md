@@ -86,8 +86,8 @@ Legend: **[AGENT]** Claude does it alone. **[USER]** needs the user (accounts, s
 ### Phase 2 - Spotify login (Host)
 
 2.1 **[AGENT]** (done) `/api/auth/login` (redirect with `state`), `/api/auth/callback` (exchange code, store encrypted tokens), token refresh helper.
-2.2 **[USER]** Generate the encryption key (`openssl rand -hex 32`) into `.env`, then log in with the real Premium account.
-2.3 **[AGENT]** Spotify wrapper: `search`, `createPlaylist`, `addItems`, `uploadCover`, `getDevices`, `startPlayback`, `getNowPlaying`, with `429` handling and a small search cache.
+2.2 **[USER]** (done, login redirects with ?login=ok) Generate the encryption key (`openssl rand -hex 32`) into `.env`, then log in with the real Premium account.
+2.3 **[AGENT]** (done, not yet tried against the real API) Spotify wrapper: `search`, `createPlaylist`, `addItems`, `uploadCover`, `getDevices`, `startPlayback`, `getNowPlaying`, with `429` handling and a small search cache.
 2.4 **[AGENT]** (login button done, copy still to polish) Head page copy: "Host needs Spotify Premium".
 **Checkpoint:** the user logs in locally and sees their Spotify display name.
 
