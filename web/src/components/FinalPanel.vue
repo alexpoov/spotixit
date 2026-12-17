@@ -43,7 +43,13 @@ const awards = computed(() => {
   if (a.twins.length) {
     cards.push({
       key: 'twins', icon: '👯', title: 'Twins',
-      entries: a.twins.map((w) => ({ ids: w.playerIds, text: `their songs were mixed up ${plural(w.times, 'time')}` })),
+      entries: a.twins.map((w) => {
+        const [x, y] = w.playerIds.map((id) => byId(id)?.nickname ?? '?')
+        return {
+          ids: w.playerIds,
+          text: `${x}'s songs were taken for ${y}'s ${plural(w.aTakenForB, 'time')}, and ${y}'s for ${x}'s ${plural(w.bTakenForA, 'time')}`,
+        }
+      }),
     })
   }
   if (a.atLeastYouTried.length) {

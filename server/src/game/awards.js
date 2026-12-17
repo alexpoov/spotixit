@@ -21,16 +21,20 @@
 //                 TIE-BREAK: the one who `fooled` more people wins (more people
 //                 tried and failed); if still equal, they share the award.
 //
-//   twins         the pair of players whose songs were confused with each
-//                 other the most: a guesser voted for A on B's song, or for B
-//                 on A's song. Counts both directions together.
+//   twins         a pair (A, B) whose songs were mistaken for EACH OTHER's:
+//                 on A's songs other players voted for B, AND on B's songs
+//                 other players voted for A. Both directions are required
+//                 ("and vice versa"), so a one-sided mix-up is not twins.
+//                 RANKING: the weaker direction counts first (the true twins
+//                 are mixed up equally often both ways), then the total.
+//                 Pairs with the same numbers all get the award.
 //
 //   atLeastYouTried  the fewest correct guesses. Not given when everybody has
 //                 the same number (then there is nobody to tease).
 
 export function computeAwards({ playerIds, rounds }) {
   const stats = new Map(playerIds.map((id) => [id, { caught: 0, fooled: 0, correct: 0, cast: 0 }]))
-  const confusions = new Map() // "smallerId-biggerId" -> how many times the two were mixed up
+  const mistaken = new Map() // "authorId>votedForId" -> how many times the author's song was taken for votedFor's
 
   for (const { authorId, votes } of rounds) {
     for (const { voterId, votedForId } of votes) {
@@ -44,8 +48,8 @@ export function computeAwards({ playerIds, rounds }) {
       } else {
         author.fooled++
         if (stats.has(votedForId)) {
-          const key = [authorId, votedForId].sort((a, b) => a - b).join('-')
-          confusions.set(key, (confusions.get(key) ?? 0) + 1)
+          const key = `${authorId}>${votedForId}`
+          mistaken.set(key, (mistaken.get(key) ?? 0) + 1)
         }
       }
     }
@@ -74,10 +78,22 @@ export function computeAwards({ playerIds, rounds }) {
   if (sneakiest.length === rows.length) sneakiest = []
 
   // ---- twins ----
-  const mostConfused = Math.max(0, ...confusions.values())
-  const twins = mostConfused > 0
-    ? [...confusions].filter(([, n]) => n === mostConfused).map(([key, n]) => ({ playerIds: key.split('-').map(Number), times: n }))
-    : []
+  const pairs = []
+  for (let i = 0; i < playerIds.length; i++) {
+    for (let j = i + 1; j < playerIds.length; j++) {
+      const [a, b] = [playerIds[i], playerIds[j]]
+      const aTakenForB = mistaken.get(`${a}>${b}`) ?? 0 // A's songs, voted as B's
+      const bTakenForA = mistaken.get(`${b}>${a}`) ?? 0 // B's songs, voted as A's
+      if (aTakenForB >= 1 && bTakenForA >= 1) {
+        pairs.push({ playerIds: [a, b], aTakenForB, bTakenForA, weaker: Math.min(aTakenForB, bTakenForA), total: aTakenForB + bTakenForA })
+      }
+    }
+  }
+  const bestWeaker = Math.max(0, ...pairs.map((p) => p.weaker))
+  const bestTotal = Math.max(0, ...pairs.filter((p) => p.weaker === bestWeaker).map((p) => p.total))
+  const twins = pairs
+    .filter((p) => p.weaker === bestWeaker && p.total === bestTotal)
+    .map(({ playerIds: ids, aTakenForB, bTakenForA }) => ({ playerIds: ids, aTakenForB, bTakenForA }))
 
   // ---- at least you tried ----
   const fewestCorrect = Math.min(...rows.map((r) => r.correct))
