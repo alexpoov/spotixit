@@ -16,7 +16,7 @@ import { Router } from 'express'
 import { createPlayerAuth } from '../auth/playerAuth.js'
 import { createRateLimiter } from '../middleware/rateLimit.js'
 import { rememberTracks, lookupTrack } from '../spotify/trackIndex.js'
-import { HttpError } from './rooms.js'
+import { HttpError } from '../httpError.js'
 
 export function createSongsRouter({ db, config, hub, getSpotify, searchLimiter }) {
   const router = Router()

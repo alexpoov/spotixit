@@ -12,6 +12,7 @@
 // token already says which room they belong to.
 
 import { Router } from 'express'
+import { HttpError } from '../httpError.js'
 import { generateUniqueRoomCode, normalizeRoomCode } from '../game/roomCode.js'
 import { generatePlayerToken, hashToken } from '../auth/playerToken.js'
 import { createPlayerAuth, requireHost, SESSION_TTL_MS } from '../auth/playerAuth.js'
@@ -24,13 +25,6 @@ import { listCovers } from '../game/cover.js'
 
 const MAX_NICKNAME_LENGTH = 24
 
-/** A bad request from the browser: becomes an HTTP error with a message. */
-class HttpError extends Error {
-  constructor(status, message) {
-    super(message)
-    this.status = status
-  }
-}
 
 /** Nicknames are any text, just trimmed and not empty / too long. Length counts characters, not bytes (emoji!). */
 function cleanNickname(input) {
@@ -48,7 +42,7 @@ function cleanInt(value, min, max, name) {
   return n
 }
 
-export function createRoomsRouter({ db, config, hub, joinLimiter = createRateLimiter({ windowMs: 60_000, max: 40 }) }) {
+export function createRoomsRouter({ db, config, hub, now = () => Date.now(), joinLimiter = createRateLimiter({ windowMs: 60_000, max: 40 }) }) {
   const router = Router()
   const hostAuth = createHostAuth(db)
   const playerAuth = createPlayerAuth(db)
@@ -71,7 +65,7 @@ export function createRoomsRouter({ db, config, hub, joinLimiter = createRateLim
     setStatus: db.prepare('UPDATE rooms SET status = ? WHERE id = ?'),
   }
 
-  const stateOf = (roomId) => buildRoomState(db, config, roomId, hub.isOnline)
+  const stateOf = (roomId, viewerId = null) => buildRoomState(db, config, roomId, hub.isOnline, viewerId, now())
 
   /** Adds a player and returns { token, player id }. The raw token is returned once, only the hash is stored. */
   function addPlayer(roomId, nickname, avatar, isHost) {
@@ -122,7 +116,7 @@ export function createRoomsRouter({ db, config, hub, joinLimiter = createRateLim
       return { roomId, ...addPlayer(roomId, nickname, avatar, true) }
     })()
 
-    res.status(201).json({ token: created.token, playerId: created.playerId, state: stateOf(created.roomId) })
+    res.status(201).json({ token: created.token, playerId: created.playerId, state: stateOf(created.roomId, created.playerId) })
   })
 
   // ---- anybody joins ----
@@ -139,12 +133,12 @@ export function createRoomsRouter({ db, config, hub, joinLimiter = createRateLim
     const { token, playerId } = addPlayer(room.id, nickname, avatar, false)
 
     hub.publish(room.id)
-    res.status(201).json({ token, playerId, state: stateOf(room.id) })
+    res.status(201).json({ token, playerId, state: stateOf(room.id, playerId) })
   })
 
   // ---- the routes below need a player token ----
   router.get('/me', playerAuth, (req, res) => {
-    res.json({ me: { id: req.player.id, nickname: req.player.nickname, avatar: req.player.avatar, isHost: req.player.isHost }, state: stateOf(req.room.id) })
+    res.json({ me: { id: req.player.id, nickname: req.player.nickname, avatar: req.player.avatar, isHost: req.player.isHost }, state: stateOf(req.room.id, req.player.id) })
   })
 
   router.get('/events', playerAuth, (req, res) => {

@@ -9,7 +9,8 @@ import { getDb } from './db/index.js'
 import { createApp } from './app.js'
 
 const config = loadConfig() // stops here with a clear message if .env is incomplete
-const { app } = createApp({ db: getDb(), config })
+const { app, engine } = createApp({ db: getDb(), config })
+engine.resumeAll() // after a restart, carry on with the games that were being played
 
 // We listen only on 127.0.0.1: nginx runs on the same machine and is the only
 // one that should talk to us.

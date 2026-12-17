@@ -179,6 +179,15 @@ export function createSpotifyClient({
       })
     },
 
+    /** Skips to the next song of the playlist. */
+    skipNext(deviceId) {
+      return request('POST', '/me/player/next', { query: { device_id: deviceId } })
+    },
+
+    pause(deviceId) {
+      return request('PUT', '/me/player/pause', { query: { device_id: deviceId } })
+    },
+
     /** What is playing right now, or null when nothing is. */
     async getNowPlaying() {
       const data = await request('GET', '/me/player', { query: { additional_types: 'track' } })

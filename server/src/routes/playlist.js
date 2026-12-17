@@ -15,7 +15,7 @@ import { createHostAuth } from '../auth/hostSession.js'
 import { createRateLimiter } from '../middleware/rateLimit.js'
 import { randomName } from '../game/playlistNames.js'
 import { listCovers, resolveCover, renderCover, MAX_COVER_BYTES } from '../game/cover.js'
-import { HttpError } from './rooms.js'
+import { HttpError } from '../httpError.js'
 
 /** Fisher-Yates shuffle with a cryptographic random generator. Returns a new array. */
 export function shuffled(items) {

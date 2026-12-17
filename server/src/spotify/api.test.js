@@ -141,3 +141,13 @@ test('setItems replaces with the first 100 (PUT) and appends the rest (POST)', a
   assert.equal(JSON.parse(calls[0].init.body).uris.length, 100)
   assert.equal(JSON.parse(calls[1].init.body).uris[0], 'spotify:track:100')
 })
+
+test('skipNext and pause target the given device', async () => {
+  const { client, calls } = setup([{ status: 204 }, { status: 204 }])
+  await client.skipNext('dev1')
+  await client.pause('dev1')
+  assert.deepEqual(calls.map((c) => [c.init.method, c.url.pathname, c.url.searchParams.get('device_id')]), [
+    ['POST', '/v1/me/player/next', 'dev1'],
+    ['PUT', '/v1/me/player/pause', 'dev1'],
+  ])
+})

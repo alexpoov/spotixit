@@ -21,7 +21,7 @@ import { buildRoomState } from './roomState.js'
 const HEARTBEAT_MS = 25_000     // proxies (nginx) close connections that stay silent for too long
 const OFFLINE_GRACE_MS = 3_000  // a page refresh reconnects within this time, so nobody flickers "offline"
 
-export function createHub(db, config) {
+export function createHub(db, config, now = () => Date.now()) {
   /** roomId -> Set of open connections: { res, playerId } */
   const rooms = new Map()
   /** playerId -> how many connections this player has open (several tabs are possible) */
@@ -34,10 +34,12 @@ export function createHub(db, config) {
   }
 
   /** Sends the current state of the room to everybody connected to it. */
+  // Everybody gets the same snapshot except for the small `you` block, so it is built per connection.
   function publish(roomId) {
-    const state = buildRoomState(db, config, roomId, isOnline)
-    if (!state) return
-    for (const { res } of rooms.get(roomId) ?? []) send(res, 'state', state)
+    for (const { res, playerId } of rooms.get(roomId) ?? []) {
+      const state = buildRoomState(db, config, roomId, isOnline, playerId, now())
+      if (state) send(res, 'state', state)
+    }
   }
 
   /** Opens a live connection for a player. Called by the GET /events route. */
