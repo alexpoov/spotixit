@@ -36,18 +36,27 @@ async function logout() {
 
 <template>
   <main>
-    <h1>spotixit</h1>
-    <p class="muted">Add songs, guess who added them. Like Dixit, with music.</p>
+    <h1>Spotixit (beta)</h1>
+    <p class="muted">Tired of fighting for being party's aux god? Create a shared playlist and play a song guessing game instead!</p>
 
     <details class="howto">
       <summary>How to play</summary>
       <ol>
-        <li>You need 3 or more players. The host (with Spotify Premium) creates a game, everybody else joins with the 4-letter code or QR.</li>
+        <li>A person with a spotify premium creates the game, everybody else joins with the 4-letter code or QR.</li>
         <li>Everyone adds the same number of songs and locks their choice.</li>
-        <li>The playlist plays in random order. After each song, tap who you think added it. You can change your mind until the countdown ends.</li>
-        <li>Be recognisable, but not obvious! If some guess right, the author and the right guessers get 3 points. If everybody or nobody does, the author gets 0 and the rest get 2.</li>
-        <li>Most points wins (more correct guesses breaks a tie). Awards and the playlist come at the end.</li>
+        <li>The playlist plays in random order. During each song, tap who you think added it. You can change your mind until the countdown ends.</li>
+        <li>In the end, you'll receive results, awards, and the playlist for a keepsake!</li>
       </ol>
+    </details>
+    <details class="scoring">
+      <summary>Scoring rules</summary>
+      <p>Scoring rules are borrowed from <a href="https://en.wikipedia.org/wiki/Dixit_(board_game)" target="_blank">Dixit board game</a>. <br><tt>Tl;dr:</tt> be recognisable, but not obvious! </p>
+      <ol>
+        <li>Everybody guessed the author: the author gets 0, and each guesser gets 2.</li>
+        <li>Nobody guessed the author: the author gets 0, and each of the others gets 2.</li>
+        <li>Some but not all guessed: the author gets 3, and each correct guesser gets 3.</li>
+      </ol>
+      <p class="muted">Bonus (decoy) points are TBA.</p>
     </details>
 
     <p v-if="session.notice" class="banner">{{ session.notice }}</p>

@@ -67,22 +67,22 @@ button, .button {
 button:disabled { opacity: 0.4; cursor: not-allowed; }
 button.link { border: none; background: none; text-decoration: underline; font-weight: 400; margin-top: 1rem; }
 
-/* "How to play" toggle on the home page */
-details.howto {
+/* "How to play" and "scoring" toggle on the home page */
+details {
   margin: 1rem 0;
   padding: 0.6rem 0.9rem;
   border: 1px solid rgba(127, 127, 127, 0.35);
   border-radius: 12px;
 }
-details.howto summary {
+details summary {
   cursor: pointer;
   font-weight: 600;
 }
-details.howto ol {
+details ol {
   margin: 0.6rem 0 0.2rem;
   padding-left: 1.2rem;
   font-size: 0.9rem;
 }
-details.howto li {
+details li {
   margin-bottom: 0.4rem;
 }
