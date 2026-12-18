@@ -157,7 +157,7 @@ onMounted(async () => {
 })
 
 async function submit() {
-  if (needsPhoto()) return
+  if (needsPhoto()) return // the browser's form check already stops this; kept as a safety net
   error.value = ''
   busy.value = true
   try {
@@ -212,10 +212,22 @@ async function submit() {
 
         <p class="muted">Cover</p>
         <!-- Photo mode without a photo: a square to tap (it opens the gallery) instead of the preview. -->
-        <button v-if="needsPhoto()" type="button" class="preview placeholder" @click="fileInput.click()">
-          <span class="camera">&#128247;</span>
-          Click to upload photo
-        </button>
+        <div v-if="needsPhoto()" class="placeholder-wrap">
+          <button type="button" class="preview placeholder" @click="fileInput.click()">
+            <span class="camera">&#128247;</span>
+            Click to upload photo
+          </button>
+          <!-- An invisible text field that is "invalid" while there is no photo. When the Host presses
+               "Create game", the browser itself refuses to submit and shows its usual validation
+               bubble next to the square, exactly like for the required playlist name above.
+               It disappears (v-if) as soon as a photo is chosen. -->
+          <input
+            class="photo-required"
+            tabindex="-1"
+            aria-hidden="true"
+            :ref="(el) => el?.setCustomValidity('Please upload a photo')"
+          />
+        </div>
         <img v-else class="preview" :src="coverKind === 'photo' ? (photoPreviewUrl || undefined) : previewSrc()" alt="Cover preview" />
         <div v-if="coverKind === 'photo' && photoBlob" class="photo-tools">
           <button type="button" @click="rotatePhoto">&#8635; Rotate</button>
@@ -252,8 +264,7 @@ async function submit() {
       <AvatarPicker v-model="avatar" />
 
       <p v-if="error" class="error">{{ error }}</p>
-      <p v-if="needsPhoto()" class="muted">Upload a photo or choose another cover to continue.</p>
-      <button class="primary" :disabled="busy || needsPhoto()">Create game</button>
+      <button class="primary" :disabled="busy">Create game</button>
     </form>
     <router-link to="/">Back</router-link>
   </main>
@@ -282,6 +293,24 @@ async function submit() {
   background: rgba(127, 127, 127, 0.2);
 }
 /* "Click to upload photo" square: same size as the preview, dashed so it looks tappable. */
+.placeholder-wrap {
+  position: relative;
+  max-width: 280px;
+  margin: 0 auto 0.75rem;
+}
+.placeholder-wrap .preview {
+  margin: 0;
+  max-width: none;
+}
+.photo-required {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  pointer-events: none;
+  border: 0;
+}
 .placeholder {
   display: flex;
   flex-direction: column;
