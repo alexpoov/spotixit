@@ -84,7 +84,9 @@ export function createPlaylistRouter({ db, config, hub, getSpotify, previewLimit
     const file = req.query.file ? String(req.query.file) : null
     const templatePath = resolveCover(config.coversDir, file)
     if (file && !templatePath) throw new HttpError(404, 'unknown cover')
-    const jpeg = await renderCover({ templatePath, title: title.slice(0, 100), dateText: todayText() })
+    // "Auto" covers: the browser rolls a new number on every tap of the Auto tile.
+    const seed = /^\d{1,6}$/.test(String(req.query.seed ?? '')) ? Number(req.query.seed) : null
+    const jpeg = await renderCover({ templatePath, seed: templatePath ? null : seed, title: title.slice(0, 100), dateText: todayText() })
     res.type('jpeg').set('Cache-Control', 'private, max-age=60').send(jpeg)
   })
 

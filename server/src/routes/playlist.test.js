@@ -294,3 +294,14 @@ test('Auto: the seed is kept with the room and used for the cover; odd seeds are
     assert.equal(await seedOf(7, { coverFile: 'blue.jpg' }), null) // a template wins, the seed is meaningless
   } finally { t.close() }
 })
+
+test('Auto preview: every seed gives another gradient, the same seed gives the same one', async () => {
+  const t = await start()
+  try {
+    const get = async (query) => (await t.call('GET', `/api/playlist/covers/preview?title=Hi${query}`, { cookie: t.hostCookie })).body
+    const [a, b, a2, none, junk] = [await get('&seed=1'), await get('&seed=2'), await get('&seed=1'), await get(''), await get('&seed=abc')]
+    assert.notDeepEqual(a, b)
+    assert.deepEqual(a, a2)
+    assert.deepEqual(none, junk) // a missing or odd seed means the old title-based look
+  } finally { t.close() }
+})
