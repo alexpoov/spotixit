@@ -3,9 +3,10 @@
   what is shown during the game, and the Host's own nickname and avatar.
 -->
 <script setup>
-import { ref, watch, onMounted, onBeforeUnmount } from 'vue'
+import { ref, shallowRef, watch, onMounted, onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
-import { api, apiUrl } from '../lib/api.js'
+import { api, apiUrl, apiSendImage } from '../lib/api.js'
+import { loadPhoto, photoToJpeg } from '../lib/photo.js'
 import { useSessionStore } from '../stores/session.js'
 import AvatarPicker from '../components/AvatarPicker.vue'
 
@@ -24,7 +25,55 @@ const busy = ref(false)
 // Playlist: a name (with a "dice" for funny ones) and a cover template.
 const playlistName = ref('')
 const covers = ref([])      // file names of the templates
-const coverFile = ref('')   // '' = no template: a colourful generated cover
+const coverFile = ref('')   // the chosen template ('' when Auto or a photo is chosen)
+
+// Which kind of cover is chosen: 'auto' (a generated gradient), 'photo' (the Host's own) or 'template'.
+const coverKind = ref('auto')
+// Tapping Auto rolls a new number; the server turns it into one of several gradient styles.
+const newSeed = () => Math.floor(Math.random() * 1_000_000)
+const autoSeed = ref(newSeed())
+
+// The Host's own photo. `shallowRef` = reactive only when the whole value is replaced
+// (a big image object does not need Vue to watch inside it).
+const fileInput = ref(null)
+const photoBitmap = shallowRef(null)  // the decoded picture, kept so rotating does not decode again
+const photoTurns = ref(0)             // quarter turns clockwise
+const photoBlob = shallowRef(null)    // the small JPEG that will be uploaded
+const photoPreviewUrl = ref('')       // what the server's preview looks like (a blob: URL)
+const photoError = ref('')
+
+function pickAuto() {
+  coverKind.value = 'auto'
+  coverFile.value = ''
+  autoSeed.value = newSeed()
+}
+function pickTemplate(file) {
+  coverKind.value = 'template'
+  coverFile.value = file
+}
+function pickPhoto() {
+  if (photoBlob.value) coverKind.value = 'photo' // already chosen: just switch to it
+  else fileInput.value.click()
+}
+async function onFile(event) {
+  const file = event.target.files[0]
+  event.target.value = '' // so choosing the same file again still fires "change"
+  if (!file) return
+  photoError.value = ''
+  try {
+    photoBitmap.value = await loadPhoto(file)
+    photoTurns.value = 0
+    photoBlob.value = await photoToJpeg(photoBitmap.value, 0)
+    coverFile.value = ''
+    coverKind.value = 'photo'
+  } catch {
+    photoError.value = 'This picture could not be opened. Try a JPEG or PNG.'
+  }
+}
+async function rotatePhoto() {
+  photoTurns.value = (photoTurns.value + 1) % 4
+  photoBlob.value = await photoToJpeg(photoBitmap.value, photoTurns.value)
+}
 
 async function rollDice() {
   try {
@@ -42,9 +91,39 @@ watch(playlistName, (name) => {
   clearTimeout(previewTimer)
   previewTimer = setTimeout(() => { previewTitle.value = name }, 500)
 })
-onBeforeUnmount(() => clearTimeout(previewTimer))
+onBeforeUnmount(() => {
+  clearTimeout(previewTimer)
+  clearTimeout(photoTimer)
+  if (photoPreviewUrl.value) URL.revokeObjectURL(photoPreviewUrl.value)
+})
 
-const previewSrc = () => apiUrl(`/playlist/covers/preview?title=${encodeURIComponent(previewTitle.value)}&file=${encodeURIComponent(coverFile.value)}`)
+const previewSrc = () => {
+  const seed = coverKind.value === 'auto' ? `&seed=${autoSeed.value}` : ''
+  return apiUrl(`/playlist/covers/preview?title=${encodeURIComponent(previewTitle.value)}&file=${encodeURIComponent(coverFile.value)}${seed}`)
+}
+
+// The photo preview is made by the server too (the same drawing code as the real cover),
+// so the photo is sent for it. Wait a moment after the last change, and ignore answers
+// that arrive late (a newer request is already on its way).
+let photoTimer = null
+let photoRequest = 0
+function schedulePhotoPreview() {
+  clearTimeout(photoTimer)
+  if (coverKind.value !== 'photo' || !photoBlob.value) return
+  photoTimer = setTimeout(async () => {
+    const mine = ++photoRequest
+    try {
+      const blob = await apiSendImage('POST', `/playlist/covers/preview-photo?title=${encodeURIComponent(previewTitle.value)}`, photoBlob.value, { as: 'blob' })
+      if (mine !== photoRequest) return
+      if (photoPreviewUrl.value) URL.revokeObjectURL(photoPreviewUrl.value)
+      photoPreviewUrl.value = URL.createObjectURL(blob)
+      photoError.value = ''
+    } catch (err) {
+      if (mine === photoRequest) photoError.value = err.message
+    }
+  }, 400)
+}
+watch([coverKind, photoBlob, previewTitle], schedulePhotoPreview)
 const thumbSrc = (file) => apiUrl(`/playlist/covers/files/${encodeURIComponent(file)}`)
 
 onMounted(async () => {
@@ -57,7 +136,7 @@ onMounted(async () => {
   }
   try {
     covers.value = (await api('GET', '/playlist/covers')).covers
-    coverFile.value = covers.value[0] ?? ''
+    if (covers.value.length) pickTemplate(covers.value[0])
   } catch {
     // no templates: the generated cover is used
   }
@@ -75,8 +154,12 @@ async function submit() {
       showArtist: showArtist.value,
       showCover: showCover.value,
       playlistName: playlistName.value,
-      coverFile: coverFile.value,
+      coverFile: coverKind.value === 'template' ? coverFile.value : '',
+      coverSeed: coverKind.value === 'auto' ? autoSeed.value : undefined,
     })
+    // The room exists now (and so does our login for it), so the photo can be uploaded.
+    // If that fails we stay here: pressing "Create game" again replaces the empty lobby.
+    if (coverKind.value === 'photo') await apiSendImage('PUT', '/playlist/photo', photoBlob.value)
     router.push('/room')
   } catch (err) {
     error.value = err.message
@@ -113,25 +196,43 @@ async function submit() {
         </label>
 
         <p class="muted">Cover</p>
-        <img class="preview" :src="previewSrc()" alt="Cover preview" />
+        <img class="preview" :src="coverKind === 'photo' ? (photoPreviewUrl || undefined) : previewSrc()" alt="Cover preview" />
+        <div v-if="coverKind === 'photo'" class="photo-tools">
+          <button type="button" @click="rotatePhoto">&#8635; Rotate</button>
+          <button type="button" @click="fileInput.click()">Change photo</button>
+        </div>
         <div class="thumbs">
           <button
             type="button"
             class="thumb generated"
-            :class="{ selected: coverFile === '' }"
-            @click="coverFile = ''"
+            :class="{ selected: coverKind === 'auto' }"
+            title="A random gradient: tap again for another"
+            @click="pickAuto"
           >Auto</button>
+          <button
+            type="button"
+            class="thumb generated"
+            :class="{ selected: coverKind === 'photo' }"
+            title="Use a photo from your gallery"
+            @click="pickPhoto"
+          >&#128247;<br />Photo</button>
           <button
             v-for="file in covers"
             :key="file"
             type="button"
             class="thumb"
-            :class="{ selected: coverFile === file }"
-            @click="coverFile = file"
+            :class="{ selected: coverKind === 'template' && coverFile === file }"
+            @click="pickTemplate(file)"
           >
             <img :src="thumbSrc(file)" alt="" />
           </button>
         </div>
+        <input ref="fileInput" type="file" accept="image/*" hidden @change="onFile" />
+        <p v-if="photoError" class="error">{{ photoError }}</p>
+        <p v-if="coverKind === 'photo'" class="muted privacy">
+          Your photo is used only for this playlist's cover. It is deleted from our server,
+          together with the rest of the game data, about 24 hours after the game.
+        </p>
       </fieldset>
 
       <label>
@@ -168,6 +269,16 @@ async function submit() {
   margin: 0 auto 0.75rem;
   border-radius: 10px;
   background: rgba(127, 127, 127, 0.2);
+}
+.photo-tools {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+  margin-bottom: 0.75rem;
+}
+.privacy {
+  font-size: 0.85rem;
+  margin: 0.6rem 0 0;
 }
 .thumbs {
   display: flex;

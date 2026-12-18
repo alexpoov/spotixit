@@ -44,3 +44,19 @@ export async function api(method, path, body) {
   if (!res.ok) throw new ApiError(res.status, data?.error || `request failed (${res.status})`)
   return data
 }
+
+/**
+ * Sends a picture (raw bytes, not JSON) and returns the answer: parsed JSON, or a
+ * Blob when `as: 'blob'` (used for the cover preview, which answers with a JPEG).
+ */
+export async function apiSendImage(method, path, blob, { as = 'json' } = {}) {
+  const headers = { 'Content-Type': 'image/jpeg' }
+  const token = getToken()
+  if (token) headers.Authorization = `Bearer ${token}`
+  const res = await fetch(apiUrl(path), { method, headers, body: blob })
+  if (!res.ok) {
+    const data = await res.json().catch(() => null)
+    throw new ApiError(res.status, data?.error || `request failed (${res.status})`)
+  }
+  return as === 'blob' ? res.blob() : res.json()
+}

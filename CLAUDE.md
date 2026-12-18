@@ -21,7 +21,7 @@ spotixit is a mobile-first web game (Dixit x Guess Song). The Host (Spotify Prem
 - **Rounds:** votes are changeable until the deadline (song end minus 10 s, at least 8 s). A round closes ONLY at the deadline or when the next song starts, never early. The state never reveals the author of the current song before the reveal (only the author's own `you.isAuthor`).
 - **Last song:** the Host sees "Finish the game" instead of "Next song" / "End game"; the server refuses `skip` on the last song, and finishing pauses the music.
 - **Awards:** best guesser (most correct guesses), sneakiest (fewest `caught`, at least 1, tie-break more `fooled`), twins (BOTH directions: A's songs were taken for B AND B's songs for A; ranked by the weaker direction, then the total), at least you tried (fewest correct guesses). An award is skipped when everybody would get it.
-- **Playlist cover:** rendered on the fly from a template in `assets/covers/` (needs a font, `fonts-dejavu-core` on Linux), stored in the DB (`room_covers`) and shown in the app; the upload to Spotify is best effort (flaky), a failure is logged and not fatal. Needs the `ugc-image-upload` scope.
+- **Playlist cover:** one of three kinds: a template from `assets/covers/`, an "Auto" gradient (5 styles, picked by `rooms.cover_seed` that the browser rolls on each tap of Auto), or the Host's own photo. The photo is shrunk and rotated in the browser (canvas, `web/src/lib/photo.js`), sent as a raw `image/jpeg` body (6 MB cap), cropped to a square by `sharp` (`attention`), dimmed, vignetted, and the title + date are drawn with a shadow. Only the FINISHED cover is stored (`room_covers`); the original is never kept, and it goes with the room after 24h of inactivity (the form says "about 24 hours after the game"). Rendered on the fly (needs a font, `fonts-dejavu-core` on Linux), stored in the DB (`room_covers`) and shown in the app; the upload to Spotify is best effort (flaky), a failure is logged and not fatal. Needs the `ugc-image-upload` scope.
 - **Cleanup:** at startup and every 30 min the server deletes rooms idle for 24h (cascade), expired Host sessions and unused Spotify tokens.
 
 ## Rules for the code (this is a learning project)
@@ -54,7 +54,7 @@ spotixit is a mobile-first web game (Dixit x Guess Song). The Host (Spotify Prem
 ```
 spotixit/
   server/        Express app: src/{app,index,config,cleanup}.js, routes/, game/ (engine, scoring, awards, hub, roomState, cover...),
-                 spotify/ (auth, api, trackIndex), auth/, middleware/; migrations/001-004 (numbered .sql files)
+                 spotify/ (auth, api, trackIndex), auth/, middleware/; migrations/001-005 (numbered .sql files)
   web/           Vue app: src/{views,components,stores,lib}; public/icons (favicons, manifest)
   assets/
     covers/      playlist cover templates (made by the user; the folder is the user's to commit)
@@ -164,7 +164,6 @@ Legend: **[AGENT]** Claude does it alone. **[USER]** needs the user (accounts, s
 - Host screen (big-screen view with the timer and the reveal).
 - Smarter playback sync / per-song control, drift compensation.
 - Reordering the final playlist, "save for everyone" helpers.
-- Upload an own cover picture when creating a game.
 - Own gif picker (Tenor / Giphy) instead of a fixed folder.
 - Configurable points (e.g. 1 instead of 2 for all / nobody).
 - Postgres instead of SQLite if it ever needs it.
