@@ -74,7 +74,7 @@ async function start({ lockAll = true, failure = {}, roomExtra = {} } = {}) {
     for (const id of mine) await call('POST', '/api/songs', { token: player.token, body: { trackId: id } })
     if (lockAll) await call('POST', '/api/songs/lock', { token: player.token })
   }
-  return { db, call, host, ann, hostCookie, log, close: () => { server.closeAllConnections(); server.close() } }
+  return { db, call, base, host, ann, hostCookie, log, close: () => { server.closeAllConnections(); server.close() } }
 }
 
 test('the dice and the cover list work', async () => {
@@ -209,5 +209,88 @@ test('the cover is kept and shown to the players of the game (even if the Spotif
     assert.match(cover.type, /image\/jpeg/)
     assert.equal((await sharp(cover.body).metadata()).width, 640)
     assert.equal((await t.call('GET', '/api/rooms/me', { token: t.ann.token })).body.state.playlistCover, true)
+  } finally { t.close() }
+})
+
+// ---- the Host's own photo as the cover ----
+
+const photoJpeg = () => sharp({ create: { width: 900, height: 1200, channels: 3, background: '#a63' } }).jpeg().toBuffer()
+/** Sends a raw body (a picture), the way the browser does. */
+async function send(t, method, path, { body, type = 'image/jpeg', token, cookie } = {}) {
+  const headers = { 'Content-Type': type }
+  if (token) headers.Authorization = `Bearer ${token}`
+  if (cookie) headers.Cookie = cookie
+  const res = await fetch(t.base + path, { method, headers, body })
+  const ct = res.headers.get('content-type') ?? ''
+  return { status: res.status, type: ct, body: ct.includes('json') ? await res.json() : Buffer.from(await res.arrayBuffer()) }
+}
+
+test('photo preview: host login needed, answers with a square JPEG, refuses wrong or huge uploads', async () => {
+  const t = await start()
+  try {
+    const photo = await photoJpeg()
+    assert.equal((await send(t, 'POST', '/api/playlist/covers/preview-photo?title=Hi', { body: photo })).status, 401)
+
+    const ok = await send(t, 'POST', '/api/playlist/covers/preview-photo?title=Hi', { body: photo, cookie: t.hostCookie })
+    assert.equal(ok.status, 200)
+    assert.equal((await sharp(ok.body).metadata()).width, 640)
+
+    const garbage = await send(t, 'POST', '/api/playlist/covers/preview-photo', { body: Buffer.from('nope'), cookie: t.hostCookie })
+    assert.equal(garbage.status, 400)
+    const wrongType = await send(t, 'POST', '/api/playlist/covers/preview-photo', { body: photo, type: 'text/plain', cookie: t.hostCookie })
+    assert.equal(wrongType.status, 400) // the body was not read as a picture
+    const huge = await send(t, 'POST', '/api/playlist/covers/preview-photo', { body: Buffer.alloc(7 * 1024 * 1024), cookie: t.hostCookie })
+    assert.equal(huge.status, 413)
+    assert.equal(huge.body.error, 'that file is too big')
+  } finally { t.close() }
+})
+
+test('a photo is stored as the finished cover, and that exact cover goes to Spotify', async () => {
+  const t = await start({ roomExtra: { playlistName: 'Photo mix' } })
+  try {
+    const photo = await photoJpeg()
+    // only the Host may set it
+    assert.equal((await send(t, 'PUT', '/api/playlist/photo', { body: photo, token: t.ann.token })).status, 403)
+    assert.equal((await send(t, 'PUT', '/api/playlist/photo', { body: Buffer.from('nope'), token: t.host.token })).status, 400)
+    assert.equal(t.db.prepare('SELECT COUNT(*) AS n FROM room_covers').get().n, 0)
+
+    assert.equal((await send(t, 'PUT', '/api/playlist/photo', { body: photo, token: t.host.token })).status, 200)
+    const stored = t.db.prepare('SELECT jpeg FROM room_covers').get().jpeg
+    assert.notDeepEqual(stored, photo) // a finished cover (square, with the title), not the original
+    assert.equal((await sharp(stored).metadata()).width, 640)
+
+    const created = await t.call('POST', '/api/playlist/create', { token: t.host.token })
+    assert.equal(created.body.coverUploaded, true)
+    assert.equal(t.log.find((l) => l[0] === 'uploadCover')[2], stored.length) // the stored one was uploaded
+    assert.deepEqual((await t.call('GET', '/api/playlist/cover', { token: t.ann.token })).body, stored)
+
+    // after the game starts the cover can no longer be changed
+    assert.equal((await send(t, 'PUT', '/api/playlist/photo', { body: photo, token: t.host.token })).status, 409)
+  } finally { t.close() }
+})
+
+test('the photo is deleted together with the room', async () => {
+  const t = await start()
+  try {
+    await send(t, 'PUT', '/api/playlist/photo', { body: await photoJpeg(), token: t.host.token })
+    assert.equal(t.db.prepare('SELECT COUNT(*) AS n FROM room_covers').get().n, 1)
+    t.db.prepare('DELETE FROM rooms').run() // what the 24h cleanup does
+    assert.equal(t.db.prepare('SELECT COUNT(*) AS n FROM room_covers').get().n, 0)
+  } finally { t.close() }
+})
+
+test('Auto: the seed is kept with the room and used for the cover; odd seeds are ignored', async () => {
+  const t = await start()
+  try {
+    const seedOf = async (coverSeed, extra = {}) => {
+      const r = await t.call('POST', '/api/rooms', { cookie: t.hostCookie, body: { songsPerPlayer: 3, nickname: 'H', playlistName: 'Seeded', coverSeed, ...extra } })
+      assert.equal(r.status, 201)
+      return t.db.prepare('SELECT cover_seed FROM rooms ORDER BY id DESC LIMIT 1').get().cover_seed
+    }
+    assert.equal(await seedOf(4242), 4242)
+    assert.equal(await seedOf(-1), null)
+    assert.equal(await seedOf('3'), null)
+    assert.equal(await seedOf(1e9), null)
+    assert.equal(await seedOf(7, { coverFile: 'blue.jpg' }), null) // a template wins, the seed is meaningless
   } finally { t.close() }
 })

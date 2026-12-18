@@ -52,8 +52,8 @@ export function createRoomsRouter({ db, config, hub, now = () => Date.now(), joi
     roomByCode: db.prepare('SELECT * FROM rooms WHERE code = ?'),
     codeTaken: db.prepare('SELECT 1 FROM rooms WHERE code = ?'),
     insertRoom: db.prepare(`
-      INSERT INTO rooms (code, host_spotify_id, songs_per_player, show_title, show_artist, show_cover, playlist_name, cover_file, created_at, last_activity)
-      VALUES (@code, @hostId, @songs, @showTitle, @showArtist, @showCover, @playlistName, @coverFile, @now, @now)`),
+      INSERT INTO rooms (code, host_spotify_id, songs_per_player, show_title, show_artist, show_cover, playlist_name, cover_file, cover_seed, created_at, last_activity)
+      VALUES (@code, @hostId, @songs, @showTitle, @showArtist, @showCover, @playlistName, @coverFile, @coverSeed, @now, @now)`),
     playerInRoom: db.prepare('SELECT id, is_host FROM players WHERE id = ? AND room_id = ?'),
     deleteHostLobbies: db.prepare("DELETE FROM rooms WHERE host_spotify_id = ? AND status = 'lobby'"),
     insertPlayer: db.prepare(`
@@ -100,6 +100,8 @@ export function createRoomsRouter({ db, config, hub, now = () => Date.now(), joi
     if (!playlistName) throw new HttpError(400, 'give the playlist a name')
     const coverFile = b.coverFile ? String(b.coverFile) : null
     if (coverFile && !listCovers(config.coversDir).includes(coverFile)) throw new HttpError(400, 'unknown cover')
+    // The number that picks the style of an "Auto" cover; anything odd is ignored (the title decides then).
+    const coverSeed = !coverFile && Number.isInteger(b.coverSeed) && b.coverSeed >= 0 && b.coverSeed <= 999999 ? b.coverSeed : null
 
     // A transaction makes the steps all-or-nothing.
     const created = db.transaction(() => {
@@ -107,7 +109,7 @@ export function createRoomsRouter({ db, config, hub, now = () => Date.now(), joi
       const code = generateUniqueRoomCode((c) => !!q.codeTaken.get(c))
       const now = Date.now()
       const info = q.insertRoom.run({
-        code, hostId: req.hostAccount.spotifyId, songs, now, playlistName, coverFile,
+        code, hostId: req.hostAccount.spotifyId, songs, now, playlistName, coverFile, coverSeed,
         showTitle: b.showTitle === false ? 0 : 1,
         showArtist: b.showArtist === false ? 0 : 1,
         showCover: b.showCover === false ? 0 : 1,

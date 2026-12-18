@@ -69,6 +69,7 @@ export function createApp({
     }
     // Errors made by the client that Express / middleware detected themselves
     // (malformed JSON -> 400, missing avatar file -> 404, ...).
+    if (err.status === 413) return res.status(413).json({ error: 'that file is too big' })
     if (err.status >= 400 && err.status < 500) return res.status(err.status).json({ error: 'bad request' })
     console.error('unexpected error:', err.message)
     res.status(500).json({ error: 'internal error' })
