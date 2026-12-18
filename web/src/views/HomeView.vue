@@ -62,6 +62,8 @@ async function logout() {
     <p v-if="session.notice" class="banner">{{ session.notice }}</p>
     <p v-if="messages[loginStatus]" class="error">{{ messages[loginStatus] }}</p>
 
+    <!-- Two columns side by side (they stack on very narrow screens, see style.css) -->
+    <div class="columns">
     <section>
       <h2>Join a game</h2>
       <router-link class="button primary" to="/join">Enter a code</router-link>
@@ -78,5 +80,6 @@ async function logout() {
       <!-- A normal link, not fetch(): the browser has to leave for Spotify's page. -->
       <a v-else class="button" :href="apiUrl('/auth/login')">Log in with Spotify</a>
     </section>
+    </div>
   </main>
 </template>

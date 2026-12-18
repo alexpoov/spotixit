@@ -86,3 +86,18 @@ details ol {
 details li {
   margin-bottom: 0.4rem;
 }
+
+/* Home page: "Join" and "Host" side by side with a gap between them.
+   grid + 1fr 1fr = two equal columns; min-width: 0 lets long text wrap
+   inside a column instead of stretching it. */
+.columns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1.5rem;
+}
+.columns > section { min-width: 0; }
+.columns h2 { margin-top: 1.25rem; }
+/* On very narrow phones two columns get too cramped: stack them. */
+@media (max-width: 340px) {
+  .columns { grid-template-columns: 1fr; gap: 0.5rem; }
+}
