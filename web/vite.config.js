@@ -3,7 +3,11 @@
 import vue from '@vitejs/plugin-vue'
 import { defineConfig } from 'vite'
 
-export default defineConfig({
+// In production the site lives under https://alexpoov.com/spotixit/, so every
+// built URL (scripts, css, api calls, router) must start with /spotixit/.
+// `command` is "serve" for `npm run dev` and "build" for `npm run build`.
+export default defineConfig(({ command }) => ({
+  base: command === 'build' ? '/spotixit/' : '/',
   plugins: [vue()],
   server: {
     // Listen on the IPv4 address 127.0.0.1 explicitly. By default Vite binds
@@ -19,4 +23,4 @@ export default defineConfig({
       '/api': 'http://127.0.0.1:3000',
     },
   },
-})
+}))
