@@ -93,10 +93,10 @@ details li {
 .columns {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 1.5rem;
+  gap: 1 rem;
 }
 .columns > section { min-width: 0; }
-.columns h2 { margin-top: 1.25rem; }
+.columns h2 { margin-top: 1rem; }
 /* On very narrow phones two columns get too cramped: stack them. */
 @media (max-width: 340px) {
   .columns { grid-template-columns: 1fr; gap: 0.5rem; }

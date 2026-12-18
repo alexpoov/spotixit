@@ -71,7 +71,6 @@ async function logout() {
 
     <section>
       <h2>Host a game</h2>
-      <p class="muted">Hosting needs a Spotify Premium account.</p>
       <div v-if="hostName">
         <p>Logged in as <strong>{{ hostName }}</strong></p>
         <router-link class="button primary" to="/new">Create a game</router-link>
@@ -79,6 +78,10 @@ async function logout() {
       </div>
       <!-- A normal link, not fetch(): the browser has to leave for Spotify's page. -->
       <a v-else class="button" :href="apiUrl('/auth/login')">Log in with Spotify</a>
+    <ul>
+      <li class="muted">Minimum 3 players</li>
+      <li class="muted">Hosting requires spotify premium account</li>
+    </ul>
     </section>
     </div>
   </main>
