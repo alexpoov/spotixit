@@ -51,10 +51,24 @@ function pickTemplate(file) {
   coverKind.value = 'template'
   coverFile.value = file
 }
+// Choosing "Photo" only switches the mode. The Host sees the privacy note first and
+// opens the gallery from the placeholder square (or can not create the game without a photo).
 function pickPhoto() {
-  if (photoBlob.value) coverKind.value = 'photo' // already chosen: just switch to it
-  else fileInput.value.click()
+  coverKind.value = 'photo'
 }
+// "Reset photo": forget the chosen picture and show the "click to upload" square again.
+function resetPhoto() {
+  clearTimeout(photoTimer)
+  photoRequest++ // an answer that is still on its way must not bring the old photo back
+  photoBitmap.value?.close()
+  photoBitmap.value = null
+  photoBlob.value = null
+  photoTurns.value = 0
+  photoError.value = ''
+  if (photoPreviewUrl.value) URL.revokeObjectURL(photoPreviewUrl.value)
+  photoPreviewUrl.value = ''
+}
+const needsPhoto = () => coverKind.value === 'photo' && !photoBlob.value
 async function onFile(event) {
   const file = event.target.files[0]
   event.target.value = '' // so choosing the same file again still fires "change"
@@ -143,6 +157,7 @@ onMounted(async () => {
 })
 
 async function submit() {
+  if (needsPhoto()) return
   error.value = ''
   busy.value = true
   try {
@@ -196,10 +211,15 @@ async function submit() {
         </label>
 
         <p class="muted">Cover</p>
-        <img class="preview" :src="coverKind === 'photo' ? (photoPreviewUrl || undefined) : previewSrc()" alt="Cover preview" />
-        <div v-if="coverKind === 'photo'" class="photo-tools">
+        <!-- Photo mode without a photo: a square to tap (it opens the gallery) instead of the preview. -->
+        <button v-if="needsPhoto()" type="button" class="preview placeholder" @click="fileInput.click()">
+          <span class="camera">&#128247;</span>
+          Click to upload photo
+        </button>
+        <img v-else class="preview" :src="coverKind === 'photo' ? (photoPreviewUrl || undefined) : previewSrc()" alt="Cover preview" />
+        <div v-if="coverKind === 'photo' && photoBlob" class="photo-tools">
           <button type="button" @click="rotatePhoto">&#8635; Rotate</button>
-          <button type="button" @click="fileInput.click()">Change photo</button>
+          <button type="button" @click="resetPhoto">Reset photo</button>
         </div>
         <div class="thumbs">
           <button
@@ -215,17 +235,7 @@ async function submit() {
             :class="{ selected: coverKind === 'photo' }"
             title="Use a photo from your gallery"
             @click="pickPhoto"
-          >&#128247;<br />Photo</button>
-          <button
-            v-for="file in covers"
-            :key="file"
-            type="button"
-            class="thumb"
-            :class="{ selected: coverKind === 'template' && coverFile === file }"
-            @click="pickTemplate(file)"
-          >
-            <img :src="thumbSrc(file)" alt="" />
-          </button>
+          >Upload photo</button>
         </div>
         <input ref="fileInput" type="file" accept="image/*" hidden @change="onFile" />
         <p v-if="photoError" class="error">{{ photoError }}</p>
@@ -242,7 +252,8 @@ async function submit() {
       <AvatarPicker v-model="avatar" />
 
       <p v-if="error" class="error">{{ error }}</p>
-      <button class="primary" :disabled="busy">Create game</button>
+      <p v-if="needsPhoto()" class="muted">Upload a photo or choose another cover to continue.</p>
+      <button class="primary" :disabled="busy || needsPhoto()">Create game</button>
     </form>
     <router-link to="/">Back</router-link>
   </main>
@@ -269,6 +280,21 @@ async function submit() {
   margin: 0 auto 0.75rem;
   border-radius: 10px;
   background: rgba(127, 127, 127, 0.2);
+}
+/* "Click to upload photo" square: same size as the preview, dashed so it looks tappable. */
+.placeholder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  box-sizing: border-box;
+  border: 2px dashed rgba(127, 127, 127, 0.6);
+  font-size: 1rem;
+  cursor: pointer;
+}
+.camera {
+  font-size: 3rem;
 }
 .photo-tools {
   display: flex;
@@ -299,6 +325,11 @@ async function submit() {
   height: 100%;
   object-fit: cover;
   display: block;
+}
+/* Auto and Photo get a dark gray rounded frame (the template thumbnails are pictures and need none).
+   When one of them is selected, the green frame below wins. */
+.thumb.generated {
+  border-color: #555;
 }
 .thumb.selected {
   border-color: var(--green);
