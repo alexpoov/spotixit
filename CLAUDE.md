@@ -28,8 +28,8 @@ spotixit is a mobile-first web game (Dixit x Guess Song). The Host (Spotify Prem
 
 - **Comment a lot.** The user knows Python/Flask, but not Node/Vue. Every file starts with a short "what is this file for" comment. Explain the *why* and any JS/Vue concept that has no obvious Flask analogue (async/await, middleware, reactivity, `ref` vs `computed`, SSE...). Where useful, compare with Flask in a comment.
 - Prefer boring, readable code over clever code. Small files, small functions.
-- Never commit secrets (see "Git and secrets" below). `.env` is git-ignored, `.env.example` is committed.
-- Don't add dependencies without a one-line reason in the commit / reply.
+- Never change secrets (see "Git and secrets" below). `.env` is git-ignored, `.env.example` is committed.
+- Don't add dependencies without a one-line reason in the changes report / reply.
 - **Local dev must be opened at `http://127.0.0.1:5173`, not `localhost`** (Spotify redirects to 127.0.0.1 and the login cookies must match). Vite is configured to listen on 127.0.0.1.
 - **Express 5 gotcha:** `req.host` is read-only, so the Host's account is on `req.hostAccount`. Tests that use fake `req` objects hide this kind of bug; prefer testing through the real app (`createApp`).
 - **Sub-path:** production lives under `/spotixit/`. The Vite `base` is `/spotixit/` for `build` and `/` for `serve` (`web/vite.config.js`); client URLs go through `import.meta.env.BASE_URL` / `apiUrl()`; the backend uses `PUBLIC_BASE_PATH` for cookie paths. Never hard-code absolute `/api` or `/assets` in the client. Files inside `public/` that Vite does not rewrite (e.g. `site.webmanifest`) need relative paths.
@@ -39,15 +39,14 @@ spotixit is a mobile-first web game (Dixit x Guess Song). The Host (Spotify Prem
 
 **The remote (`origin`, github.com/alexpoov/spotixit) is a PUBLIC repo.** Anything committed here is visible to everyone, and deleting it later does not remove it from the history. Be paranoid.
 
-- **Commit every meaningful change, but NEVER push.** The user pushes themselves after the review. This overrides the default "commit only when asked" rule. Never run `git push`, never force anything, never touch the remote. **A push to `main` deploys to production automatically** (GitHub Action, see "Deployment (live)"), so the user stays the gatekeeper.
-- **Identity:** commits are authored as `alexpoov` with the GitHub noreply address (`<id>+alexpoov@users.noreply.github.com`). Never use the user's work email anywhere in git. **Never rewrite history** (rebase, amend of pushed commits, filter-branch, force-push) unless the user explicitly asks for it in that message.
-- **Meaningful commits:** one logical change per commit (e.g. "add room code generator", not "stuff"), a short imperative subject line, a body explaining the *why* when it is not obvious. Commit at the end of each step of the plan at the latest, and keep the tree buildable. Do not mix unrelated changes (formatting, deps, features) in one commit.
-- **Before every commit:** run `git status` and `git diff --staged`, stage files by name (no `git add -A` / `git add .`), and read what is going in. Stop and tell the user if anything looks like a secret.
-- **Secrets that must never be committed:** Spotify client secret, access / refresh tokens, the token encryption key, session secrets, `.env*` files (except `.env.example` with fake placeholder values), the SQLite database files (`*.db`, `*.sqlite*`, `-wal`, `-shm`), private keys and certificates (`*.pem`, `*.key`), server credentials, real emails / personal data of players or hosts, logs.
-- **`.gitignore` first:** before creating any file that could hold secrets or generated data (`.env`, the DB, `node_modules/`, `dist/`, logs, uploads), make sure it is already ignored. Add the ignore rule in the same or an earlier commit, and check with `git check-ignore -v <file>`.
+- **Neither commit nor push.** Never run `git push`, never force anything, never touch the remote. A stricter version of the rule before: now you make changes not as a single commit, but as a logical block, letting human to validate, add and commit these changes manually.  Explain the changes and how would you group them with commits. This will ensure that they are in the loop with the changes. **A push to `main` deploys to production automatically** (GitHub Action, see "Deployment (live)"), so the user stays the gatekeeper.
+- **Never rewrite history** (rebase, amend of pushed commits, filter-branch, force-push) unless the user explicitly asks for it in that message.
+- Use `git diff`
+- **Secrets that must never be touched nor read:** Spotify client secret, access / refresh tokens, the token encryption key, session secrets, `.env*` files (except `.env.example` with fake placeholder values), the SQLite database files (`*.db`, `*.sqlite*`, `-wal`, `-shm`), private keys and certificates (`*.pem`, `*.key`), server credentials, real emails / personal data of players or hosts, logs.
+- **`.gitignore` first:** before creating any file that could hold secrets or generated data (`.env`, the DB, `node_modules/`, `dist/`, logs, uploads), make sure it is already ignored. Add the ignore pack of changes.
 - `.env.example` has only variable names and obviously fake values. Never paste real keys into chat, code, comments, docs, tests or commit messages. Tests use fake tokens.
-- **`deploy/` is git-ignored** (server-specific files: nginx snippet, systemd unit, `release.sh`, sudoers example, README). Claude may draft and edit files there, but they are never committed, so they must still use placeholders for anything private (no IPs, keys, passwords); the user copies them to the server by hand. The deploy workflow itself lives in `.github/workflows/deploy.yml` and IS committed. Its secrets (`DEPLOY_KEY`, `DEPLOY_HOST`, `DEPLOY_USER`) live only in GitHub's repo settings; never ask for or print them.
-- If a secret is committed by mistake, tell the user immediately. They must **rotate it** (e.g. regenerate the Spotify client secret in the dashboard) - rewriting history is not enough on a public repo.
+- **`deploy/` is git-ignored** (server-specific files: nginx snippet, systemd unit, `release.sh`, sudoers example, README). 
+- If a secret is changed by mistake, tell the user immediately. They must **rotate it** (e.g. regenerate the Spotify client secret in the dashboard).
 
 ## Layout
 
