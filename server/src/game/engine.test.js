@@ -63,6 +63,11 @@ async function start({ songsPer = 2, show = [1, 1, 1], startedMusic = false } = 
     pause: async (...args) => { spotify.calls.push(['pause', ...args]) },
     getNowPlaying: async () => spotify.nowPlaying,
   }
+  /** Time passes: the clock moves, and so does the music unless it is paused (like the real thing). */
+  const advance = (ms) => {
+    clock.t += ms
+    if (spotify.nowPlaying?.isPlaying) spotify.nowPlaying.progressMs += ms
+  }
   /** Pretend that Spotify plays `trackId`, `progressMs` into the song. */
   spotify.play = (trackId, progressMs = 0, isPlaying = true) => {
     spotify.nowPlaying = { isPlaying, trackId, uri: `spotify:track:${trackId}`, progressMs, durationMs: SONG_MS, deviceId: 'dev1', contextUri: 'spotify:playlist:PL' }
@@ -79,7 +84,7 @@ async function start({ songsPer = 2, show = [1, 1, 1], startedMusic = false } = 
   }
 
   return {
-    db, clock, spotify, engine, players, roomId,
+    db, clock, spotify, engine, players, roomId, advance,
     call,
     state: async (who) => (await call('GET', '/api/rooms/me', { token: players[who].token })).body.state,
     vote: (who, forWho) => call('POST', '/api/game/vote', { token: players[who].token, body: { votedForId: players[forWho].id } }),
@@ -134,7 +139,7 @@ test('a new song starts a round; the deadline is the song end minus 10 s, whatev
     assert.equal(g.serverNow, t.clock.t)
 
     // the same song seen again: no second round
-    t.clock.t += 5_000
+    t.advance(5_000)
     await t.engine.tick(t.roomId)
     assert.equal(t.db.prepare('SELECT COUNT(*) AS n FROM rounds').get().n, 1)
 
@@ -215,7 +220,7 @@ test('votes are counted only at the deadline, even when everybody has voted: poi
     assert.equal((await t.vote('B', 'A')).status, 200)      // ...so a vote can still be changed
     await t.vote('B', 'H')
 
-    t.clock.t += SONG_MS - 10_000 // the deadline
+    t.advance(SONG_MS - 10_000) // the deadline
     await t.engine.tick(t.roomId)
 
     const g = (await t.state('B')).game
@@ -241,7 +246,7 @@ test('everybody guessed right: the author gets 0 and the others 2', async () => 
     await t.engine.tick(t.roomId)
     await t.vote('H', 'A')
     await t.vote('B', 'A')
-    t.clock.t += SONG_MS - 10_000
+    t.advance(SONG_MS - 10_000)
     await t.engine.tick(t.roomId)
     const reveal = (await t.state('H')).game.reveal
     assert.equal(reveal.outcome, 'all')
@@ -256,7 +261,7 @@ test('the deadline closes the round: whoever did not vote gets nothing', async (
     await t.engine.tick(t.roomId)
     await t.vote('H', 'A') // right; B stays silent
 
-    t.clock.t += SONG_MS - 5_000 // the deadline passed
+    t.advance(SONG_MS - 5_000) // the deadline passed
     await t.engine.tick(t.roomId)
     const reveal = (await t.state('B')).game.reveal
     assert.equal(reveal.outcome, 'mixed')
@@ -269,7 +274,7 @@ test('the next song closes the open round (nobody voted) and starts the next one
   try {
     t.spotify.play('H1')
     await t.engine.tick(t.roomId)
-    t.clock.t += 60_000
+    t.advance(60_000)
     t.spotify.play('A1') // the Host skipped ahead
     await t.engine.tick(t.roomId)
 
@@ -313,16 +318,16 @@ test('the game finishes after the last song has ended', async () => {
       await t.engine.tick(t.roomId)
       const author = id[0]
       for (const voter of ['H', 'A', 'B'].filter((n) => n !== author)) await t.vote(voter, author)
-      t.clock.t += SONG_MS - 10_000 // the voting deadline: the round closes
+      t.advance(SONG_MS - 10_000) // the voting deadline: the round closes
       await t.engine.tick(t.roomId)
-      if (id !== 'B1') t.clock.t += 10_000 // this song ends, the next one begins
+      if (id !== 'B1') t.advance(10_000) // this song ends, the next one begins
     }
     // the last round is closed, but its song is still playing (10 s left)
     assert.equal((await t.state('A')).status, 'playing')
     await t.engine.tick(t.roomId)
     assert.equal((await t.state('A')).status, 'playing')
 
-    t.clock.t += 10_000 // the last song ends
+    t.advance(10_000) // the last song ends
     await t.engine.tick(t.roomId)
     const s = await t.state('A')
     assert.equal(s.status, 'finished')
@@ -361,10 +366,10 @@ test('"next song" is refused on the last song, and finishing pauses the music', 
     await t.engine.tick(t.roomId)
     assert.equal((await t.call('POST', '/api/game/next', { token: t.players.H.token })).status, 200) // not the last yet
 
-    t.clock.t += 60_000
+    t.advance(60_000)
     t.spotify.play('A1')
     await t.engine.tick(t.roomId)
-    t.clock.t += 60_000
+    t.advance(60_000)
     t.spotify.play('B1') // the last song
     await t.engine.tick(t.roomId)
 
@@ -382,12 +387,12 @@ test('"next song" is refused on the last song, and finishing pauses the music', 
 test('standing: "guessed" is counted, and breaks ties in points', async () => {
   const t = await start({ songsPer: 1, startedMusic: true })
   try {
-    const closeRound = async () => { t.clock.t += SONG_MS - 10_000; await t.engine.tick(t.roomId) }
+    const closeRound = async () => { t.advance(SONG_MS - 10_000); await t.engine.tick(t.roomId) }
 
     // round 1, H's song: A guesses right, B is wrong -> mixed: H 3, A 3, B 0
     t.spotify.play('H1'); await t.engine.tick(t.roomId)
     await t.vote('A', 'H'); await t.vote('B', 'A')
-    await closeRound(); t.clock.t += 10_000
+    await closeRound(); t.advance(10_000)
 
     // round 2, B's song: nobody guesses right -> none: H 2, A 2 (B, the author, 0)
     t.spotify.play('B1'); await t.engine.tick(t.roomId)
@@ -401,5 +406,207 @@ test('standing: "guessed" is counted, and breaks ties in points', async () => {
       [t.players.H.id, 5, 0],
       [t.players.B.id, 0, 0],
     ])
+  } finally { t.close() }
+})
+
+// ---- the voting timer follows the music (pause / resume / short pauses) ----
+
+const VOTING_MS = SONG_MS - 10_000 // from the start of a song to the voting deadline
+
+test('pause freezes the voting timer: the round does not close, votes still count, and resume re-syncs', async () => {
+  const t = await start({ startedMusic: true })
+  try {
+    t.spotify.play('A1')
+    await t.engine.tick(t.roomId)
+    t.advance(60_000)
+    await t.engine.tick(t.roomId)
+    assert.equal((await t.state('B')).game.round.frozenMs, null) // running
+
+    // the Host pauses; the next poll notices
+    t.spotify.nowPlaying.isPlaying = false
+    t.advance(2_000) // paused: the music position stays at 60 s
+    await t.engine.tick(t.roomId)
+    let g = (await t.state('B')).game
+    assert.equal(g.paused, true)
+    assert.equal(g.round.frozenMs, VOTING_MS - 60_000) // what was left according to the music, not the clock
+
+    // a long pause: the wall-clock deadline passes, but nothing closes
+    t.advance(10 * 60_000)
+    await t.engine.tick(t.roomId)
+    g = (await t.state('B')).game
+    assert.equal(g.phase, 'voting')
+    assert.equal(g.round.frozenMs, VOTING_MS - 60_000)
+
+    // ...and voting is still open
+    assert.equal((await t.vote('B', 'A')).status, 200)
+
+    // resume: the timer continues with what was left
+    t.spotify.nowPlaying.isPlaying = true
+    await t.engine.tick(t.roomId)
+    g = (await t.state('B')).game
+    assert.equal(g.paused, false)
+    assert.equal(g.round.frozenMs, null)
+    assert.equal(g.round.deadlineAt, t.clock.t + VOTING_MS - 60_000)
+
+    t.advance(VOTING_MS - 60_000)
+    await t.engine.tick(t.roomId)
+    assert.equal((await t.state('B')).game.phase, 'reveal')
+  } finally { t.close() }
+})
+
+test('a pause that is noticed only after the old deadline still freezes the timer', async () => {
+  const t = await start({ startedMusic: true })
+  try {
+    t.spotify.play('A1')
+    await t.engine.tick(t.roomId)
+    // 5 s before the deadline the Host paused, but the poll only comes 12 s later (the clock is past the deadline)
+    t.advance(VOTING_MS - 5_000)
+    t.spotify.nowPlaying.isPlaying = false
+    t.advance(12_000) // paused: progress does not move
+    await t.engine.tick(t.roomId)
+    const g = (await t.state('B')).game
+    assert.equal(g.phase, 'voting')
+    assert.equal(g.round.frozenMs, 5_000)
+  } finally { t.close() }
+})
+
+test('paused inside the last 10 seconds of the song: the voting time is over, the round closes', async () => {
+  const t = await start({ startedMusic: true })
+  try {
+    t.spotify.play('A1')
+    await t.engine.tick(t.roomId)
+    t.advance(SONG_MS - 6_000)
+    t.spotify.nowPlaying.isPlaying = false
+    await t.engine.tick(t.roomId)
+    assert.equal((await t.state('B')).game.phase, 'reveal')
+  } finally { t.close() }
+})
+
+test('at the deadline Spotify is asked again: a short pause that nobody noticed extends the round', async () => {
+  const t = await start({ startedMusic: true })
+  try {
+    t.spotify.play('A1')
+    await t.engine.tick(t.roomId)
+    // the music was paused for 20 s between two polls: the clock is at the deadline, the music is 20 s behind
+    t.advance(VOTING_MS)
+    t.spotify.nowPlaying.progressMs -= 20_000
+    await t.engine.tick(t.roomId)
+    const g = (await t.state('B')).game
+    assert.equal(g.phase, 'voting')
+    assert.equal(g.round.deadlineAt, t.clock.t + 20_000)
+
+    t.advance(20_000)
+    await t.engine.tick(t.roomId)
+    assert.equal((await t.state('B')).game.phase, 'reveal')
+  } finally { t.close() }
+})
+
+test('without Spotify the overdue round is closed after a grace period, so nobody waits forever', async () => {
+  const t = await start({ startedMusic: true })
+  try {
+    t.spotify.play('A1')
+    await t.engine.tick(t.roomId)
+    const getNowPlaying = t.spotify.getNowPlaying
+    t.spotify.getNowPlaying = async () => { throw new SpotifyApiError(502, 'down') }
+
+    t.advance(VOTING_MS + 1_000) // just over the deadline: could be a hiccup, wait
+    await t.engine.tick(t.roomId)
+    assert.equal((await t.state('B')).game.phase, 'voting')
+    t.advance(3_000) // overdue for 4 s now
+    await t.engine.tick(t.roomId)
+    assert.equal((await t.state('B')).game.phase, 'reveal')
+    t.spotify.getNowPlaying = getNowPlaying
+  } finally { t.close() }
+})
+
+test('the game does not finish while the last song is paused in the middle, only when it has really ended', async () => {
+  const t = await start({ songsPer: 1, startedMusic: true })
+  try {
+    for (const id of ['H1', 'A1']) { // two songs are skipped quickly to reach the last one
+      t.spotify.play(id)
+      await t.engine.tick(t.roomId)
+    }
+    t.spotify.play('B1')
+    await t.engine.tick(t.roomId)
+    t.advance(VOTING_MS)
+    await t.engine.tick(t.roomId) // the last round closes at the deadline
+    assert.equal((await t.state('A')).game.phase, 'reveal')
+
+    t.spotify.nowPlaying.isPlaying = false // paused 10 s before the end
+    t.advance(60_000) // the clock passes the song's end, the music does not move
+    await t.engine.tick(t.roomId)
+    assert.equal((await t.state('A')).status, 'playing')
+
+    t.spotify.nowPlaying.isPlaying = true // resumed: 10 s are left
+    await t.engine.tick(t.roomId)
+    assert.equal((await t.state('A')).status, 'playing')
+    t.advance(10_000)
+    await t.engine.tick(t.roomId)
+    assert.equal((await t.state('A')).status, 'finished')
+  } finally { t.close() }
+})
+
+test('a song that is not from the playlist: an informative flag, no round, cleared when the playlist is back', async () => {
+  const t = await start({ startedMusic: true })
+  try {
+    assert.equal((await t.state('B')).game.foreignSong, false)
+    t.spotify.play('SOMETHING_ELSE')
+    await t.engine.tick(t.roomId)
+    let g = (await t.state('B')).game
+    assert.equal(g.foreignSong, true)
+    assert.equal(g.phase, 'waiting')
+    assert.equal(t.db.prepare('SELECT COUNT(*) AS n FROM rounds').get().n, 0)
+
+    t.spotify.play('A1')
+    await t.engine.tick(t.roomId)
+    g = (await t.state('B')).game
+    assert.equal(g.foreignSong, false)
+    assert.equal(g.phase, 'voting')
+  } finally { t.close() }
+})
+
+test('every poll compares the clock with the music: a short pause moves the deadline, noise does not', async () => {
+  const t = await start({ startedMusic: true })
+  try {
+    t.spotify.play('A1')
+    await t.engine.tick(t.roomId)
+    const deadline = (await t.state('B')).game.round.deadlineAt
+    assert.equal(deadline, t.clock.t + VOTING_MS)
+
+    // 30 s later, Spotify's position is 1 s off: that is noise, the deadline stays
+    t.advance(30_000)
+    t.spotify.nowPlaying.progressMs -= 1_000
+    await t.engine.tick(t.roomId)
+    assert.equal((await t.state('B')).game.round.deadlineAt, deadline)
+
+    // 30 s later the music turns out to be 8 s behind the clock (a pause between two polls): the deadline moves, in the middle of voting
+    t.advance(30_000)
+    t.spotify.nowPlaying.progressMs -= 8_000
+    await t.engine.tick(t.roomId)
+    const g = (await t.state('B')).game
+    assert.equal(g.phase, 'voting')
+    assert.equal(g.round.deadlineAt, t.clock.t + VOTING_MS - t.spotify.nowPlaying.progressMs)
+
+    // a seek forward past the deadline closes the round at once
+    t.spotify.nowPlaying.progressMs = SONG_MS - 5_000
+    await t.engine.tick(t.roomId)
+    assert.equal((await t.state('B')).game.phase, 'reveal')
+  } finally { t.close() }
+})
+
+test('a round picked up late keeps its minimum voting time on the next polls', async () => {
+  const t = await start({ startedMusic: true })
+  try {
+    t.spotify.play('A1', 195_000) // 5 s of the song left: the round gets 8 s anyway
+    await t.engine.tick(t.roomId)
+    const deadline = (await t.state('B')).game.round.deadlineAt
+    t.advance(3_000)
+    await t.engine.tick(t.roomId) // the music says "voting should be over", the minimum says "wait"
+    const g = (await t.state('B')).game
+    assert.equal(g.phase, 'voting')
+    assert.equal(g.round.deadlineAt, deadline)
+    t.advance(5_000)
+    await t.engine.tick(t.roomId)
+    assert.equal((await t.state('B')).game.phase, 'reveal')
   } finally { t.close() }
 })

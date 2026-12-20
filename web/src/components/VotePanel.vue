@@ -4,7 +4,7 @@
   just watches. Votes can be changed until the time is up.
 -->
 <script setup>
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { useSessionStore } from '../stores/session.js'
 import { useCountdown } from '../lib/useCountdown.js'
 import Avatar from './Avatar.vue'
@@ -13,17 +13,19 @@ const session = useSessionStore()
 const game = computed(() => session.room.game)
 const round = computed(() => game.value.round)
 
-const remainingMs = useCountdown(() => round.value.deadlineAt)
+const remainingMs = useCountdown(() => round.value.deadlineAt, () => round.value.frozenMs)
+const frozen = computed(() => round.value.frozenMs != null)
 const open = computed(() => remainingMs.value > 0)
 const clock = computed(() => {
   const s = Math.ceil(remainingMs.value / 1000)
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 })
-// The bar shrinks from full (round start) to empty (deadline).
-const barPercent = computed(() => {
-  const total = Math.max(1, round.value.deadlineAt - round.value.startedAt)
-  return Math.min(100, (remainingMs.value / total) * 100)
-})
+// The bar shrinks from full to empty. "Full" is the most time we have seen on the clock in
+// this round: the deadline can move (after a pause the server recalculates it), so the
+// round's start and deadline are not a reliable total.
+const peakMs = ref(1)
+watch(remainingMs, (ms) => { if (ms > peakMs.value) peakMs.value = ms }, { immediate: true })
+const barPercent = computed(() => Math.min(100, (remainingMs.value / peakMs.value) * 100))
 
 const others = computed(() => session.room.players.filter((p) => p.id !== session.me.id))
 const isAuthor = computed(() => !!session.room.you?.isAuthor)
@@ -54,7 +56,10 @@ const hasVoted = (player) => round.value.voted.includes(player.id)
   <section>
     <div class="head">
       <span class="muted">Song {{ round.number }} of {{ game.totalRounds }}</span>
-      <strong class="clock" :class="{ low: remainingMs < 15000 }">{{ open ? clock : 'Time is up' }}</strong>
+      <strong class="clock" :class="{ low: remainingMs < 15000 && !frozen }">
+        <span v-if="frozen" title="The music is paused, so the timer waits">&#9208;</span>
+        {{ open ? clock : 'Time is up' }}
+      </strong>
     </div>
     <div class="bar"><div class="fill" :style="{ width: barPercent + '%' }"></div></div>
 

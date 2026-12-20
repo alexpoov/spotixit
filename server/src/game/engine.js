@@ -10,6 +10,11 @@
 //      progress, so a late poll does not shift it).
 //   4. A round closes at its deadline (never earlier, so votes can be changed
 //      until then): points are calculated, stored, and everybody sees the reveal.
+//      The deadline is tied to the MUSIC, not only to the clock: when the music
+//      is paused, the voting timer is frozen; when it resumes, the deadline is
+//      recalculated from Spotify's position in the song. On EVERY look at Spotify the
+//      clock is compared with the music position and the deadline is moved if they
+//      drifted apart (short pauses, seeks): see syncOpenRound.
 //   5. After the last song the game is finished.
 //
 // The engine never trusts the clocks of the phones, only this server's clock.
@@ -18,8 +23,10 @@ import { scoreRound } from './scoring.js'
 import { HttpError } from '../httpError.js'
 import { SpotifyApiError } from '../spotify/api.js'
 
-const VOTING_END_BUFFER_MS = 10_000 // voting closes this long before the song ends (Spotify and the web app are never perfectly in sync)
+const VOTING_END_BUFFER_MS = 10_000 // voting closes this long before the song ends 
 const MIN_VOTING_MS = 8_000         // ...but a round that is picked up very late still gets this much time
+const DRIFT_TOLERANCE_MS = 2_000    // the deadline follows the music position, but only when the two differ by more than this (Spotify's position is a little stale, so smaller differences are noise)
+const OVERDUE_GRACE_MS = 3_000      // if Spotify cannot be asked, a round that is this overdue is closed anyway
 
 export function createEngine({
   db, hub, getSpotify,
@@ -31,13 +38,17 @@ export function createEngine({
     room: db.prepare('SELECT * FROM rooms WHERE id = ?'),
     players: db.prepare('SELECT id FROM players WHERE room_id = ? ORDER BY id'),
     songByTrack: db.prepare('SELECT * FROM songs WHERE room_id = ? AND spotify_track_id = ?'),
-    roundForSong: db.prepare('SELECT id FROM rounds WHERE song_id = ?'),
+    roundForSong: db.prepare('SELECT id, song_ends_at FROM rounds WHERE song_id = ?'),
     roundCount: db.prepare('SELECT COUNT(*) AS n FROM rounds WHERE room_id = ?'),
     songCount: db.prepare('SELECT COUNT(*) AS n FROM songs WHERE room_id = ?'),
     openRound: db.prepare(`
-      SELECT r.*, s.player_id AS author_id FROM rounds r JOIN songs s ON s.id = r.song_id
+      SELECT r.*, s.player_id AS author_id, s.spotify_track_id AS track_id, s.duration_ms
+      FROM rounds r JOIN songs s ON s.id = r.song_id
       WHERE r.room_id = ? AND r.closed = 0 ORDER BY r.number DESC LIMIT 1`),
-    lastRound: db.prepare('SELECT * FROM rounds WHERE room_id = ? ORDER BY number DESC LIMIT 1'),
+    lastRound: db.prepare(`
+      SELECT r.*, s.spotify_track_id AS track_id, s.duration_ms
+      FROM rounds r JOIN songs s ON s.id = r.song_id
+      WHERE r.room_id = ? ORDER BY r.number DESC LIMIT 1`),
     roundById: db.prepare(`
       SELECT r.*, s.player_id AS author_id FROM rounds r JOIN songs s ON s.id = r.song_id WHERE r.id = ?`),
     insertRound: db.prepare(`
@@ -46,12 +57,16 @@ export function createEngine({
     votes: db.prepare('SELECT voter_id AS voterId, voted_for_id AS votedForId FROM votes WHERE round_id = ?'),
     saveVote: db.prepare('INSERT OR REPLACE INTO votes (round_id, voter_id, voted_for_id) VALUES (?, ?, ?)'),
     savePoints: db.prepare('INSERT INTO round_points (round_id, player_id, points) VALUES (?, ?, ?)'),
-    closeRound: db.prepare('UPDATE rounds SET closed = 1, closed_at = ?, outcome = ? WHERE id = ?'),
+    closeRound: db.prepare('UPDATE rounds SET closed = 1, closed_at = ?, outcome = ?, paused_remaining_ms = NULL WHERE id = ?'),
+    freezeRound: db.prepare('UPDATE rounds SET paused_remaining_ms = ? WHERE id = ?'),
+    moveDeadline: db.prepare('UPDATE rounds SET deadline_at = ?, song_ends_at = ?, paused_remaining_ms = NULL WHERE id = ?'),
+    setSongEnd: db.prepare('UPDATE rounds SET song_ends_at = ? WHERE id = ?'),
     setPaused: db.prepare('UPDATE rooms SET playback_paused = ? WHERE id = ?'),
+    setForeign: db.prepare('UPDATE rooms SET playback_foreign = ? WHERE id = ?'),
     setStatus: db.prepare('UPDATE rooms SET status = ? WHERE id = ?'),
     startPlayback: db.prepare('UPDATE rooms SET device_id = ?, playback_started_at = ?, playback_paused = 0 WHERE id = ?'),
     playingRooms: db.prepare("SELECT id FROM rooms WHERE status = 'playing' AND playback_started_at IS NOT NULL"),
-    openRounds: db.prepare('SELECT id, deadline_at FROM rounds WHERE closed = 0'),
+    openRounds: db.prepare('SELECT id, room_id, deadline_at, paused_remaining_ms FROM rounds WHERE closed = 0'),
   }
 
   const pollers = new Map()  // roomId -> interval timer
@@ -66,16 +81,28 @@ export function createEngine({
     const deadline = Math.max(endsAt - VOTING_END_BUFFER_MS, t + MIN_VOTING_MS)
     const number = q.roundCount.get(room.id).n + 1
     const info = q.insertRound.run(room.id, song.id, t, deadline, number, endsAt)
-    scheduleCloser(Number(info.lastInsertRowid), deadline)
+    scheduleCloser(Number(info.lastInsertRowid), room.id, deadline)
     hub.publish(room.id)
   }
 
-  function scheduleCloser(roundId, deadline) {
+  // The timer does NOT close the round by itself any more. At the deadline it makes the
+  // engine look at Spotify once more (a tick): only if the music is really playing and
+  // really near the end of the voting time does the round close. If the music is paused,
+  // the timer is frozen instead.
+  function scheduleCloser(roundId, roomId, deadline) {
     if (!autoTimers) return
     clearTimeout(closers.get(roundId))
-    const timer = setTimeout(() => closeRound(roundId), Math.max(0, deadline - now()))
+    const timer = setTimeout(() => runCloser(roomId), Math.max(0, deadline - now()))
     timer.unref() // a pending timer must not keep the process alive
     closers.set(roundId, timer)
+  }
+
+  function runCloser(roomId) {
+    if (ticking.has(roomId)) { // a tick is running right now: try again in a moment
+      setTimeout(() => runCloser(roomId), 300).unref()
+      return
+    }
+    tick(roomId)
   }
 
   /** Closes a round: calculates and stores the points. Safe to call twice. */
@@ -107,18 +134,13 @@ export function createEngine({
     if (open) closeRound(open.id)
   }
 
-  /** Closes rounds whose deadline has passed (a backup for the timers). */
-  function closeDueRounds(roomId, t) {
-    const open = q.openRound.get(roomId)
-    if (open && t >= open.deadline_at) closeRound(open.id)
-  }
-
   // ------------------------------------------------------------------- votes
 
   /** A player votes (or changes their vote). Throws HttpError when it is not allowed. */
   function submitVote(roomId, playerId, votedForId) {
     const open = q.openRound.get(roomId)
-    if (!open || now() >= open.deadline_at) throw new HttpError(409, 'voting is closed')
+    // While the music is paused the timer is frozen and voting stays open.
+    if (!open || (open.paused_remaining_ms == null && now() >= open.deadline_at)) throw new HttpError(409, 'voting is closed')
     if (open.author_id === playerId) throw new HttpError(409, 'you added this song, so you do not vote')
 
     const playerIds = q.players.all(roomId).map((p) => p.id)
@@ -173,7 +195,7 @@ export function createEngine({
     if (autoTimers) setTimeout(() => tick(roomId), 1200).unref()
   }
 
-  /** One look at Spotify. Called by the poller; tests call it directly. */
+  /** One look at Spotify. Called by the poller and by the round timers; tests call it directly. */
   async function tick(roomId) {
     if (ticking.has(roomId)) return
     ticking.add(roomId)
@@ -181,45 +203,131 @@ export function createEngine({
       const room = q.room.get(roomId)
       if (!room || room.status !== 'playing' || !room.playback_started_at) { stopPolling(roomId); return }
 
-      const t = now()
-      closeDueRounds(roomId, t)
-
       let playing
+      const askedAt = now()
       try {
         playing = await getSpotify(room.host_spotify_id).getNowPlaying()
       } catch (err) {
         console.error(`poll failed for room ${room.code}:`, err.message) // try again next time
+        closeOverdueUnchecked(roomId)
         return
       }
+      // Spotify's answer describes a moment somewhere between sending the question and
+      // receiving the answer: the middle is the best guess (a request takes 100-500 ms).
+      const t = Math.round((askedAt + now()) / 2)
 
-      // Is the music paused (or stopped)? Everybody sees a banner.
+      // Is the music paused (or stopped)? Is it a song that is not ours? Everybody sees a banner.
       const paused = !playing || !playing.isPlaying
-      if (paused !== (room.playback_paused === 1)) {
+      const song = playing ? q.songByTrack.get(roomId, playing.trackId) : null
+      const foreign = !!playing && !song
+      const changed = paused !== (room.playback_paused === 1) || foreign !== (room.playback_foreign === 1)
+      if (changed) {
         q.setPaused.run(paused ? 1 : 0, roomId)
+        q.setForeign.run(foreign ? 1 : 0, roomId)
         hub.publish(roomId)
       }
 
-      // A song we have not seen yet? Then the previous round is over and a new one starts.
-      if (playing) {
-        const song = q.songByTrack.get(roomId, playing.trackId)
-        if (song && !q.roundForSong.get(song.id)) {
+      if (song) {
+        const existing = q.roundForSong.get(song.id)
+        if (!existing) {
+          // A song we have not seen yet: the previous round is over and a new one starts.
           closeOpenRound(roomId)
           startRound(room, song, t - (playing.progressMs ?? 0))
+        } else if (playing.isPlaying) {
+          // Keep the "this song ends at" estimate honest after pauses and seeks.
+          const endsAt = t - (playing.progressMs ?? 0) + song.duration_ms
+          if (Math.abs(endsAt - existing.song_ends_at) > 1500) q.setSongEnd.run(endsAt, existing.id)
         }
       }
 
-      maybeFinish(room, t)
+      syncOpenRound(roomId, playing, t)
+      maybeFinish(room, playing, t)
     } finally {
       ticking.delete(roomId)
     }
   }
 
+  /**
+   * Keeps the open round's timer in step with the music. Three situations:
+   *
+   *  - The music is PAUSED (or stopped): freeze the timer. What is left is taken from the
+   *    music's position (it does not move while paused), so it is right even if the
+   *    pause was noticed late. While frozen nothing can close the round, and votes
+   *    are still accepted.
+   *  - The music RESUMED: the deadline is recalculated from the position:
+   *    "song end - 10 s", counted from now. This also repairs seeks.
+   *  - The music RUNS: compare the clock with the music. The deadline "should be" now +
+   *    (song end - 10 s - position). If the stored deadline is more than DRIFT_TOLERANCE_MS
+   *    away from that (a short pause between two polls pushed the music behind the clock, or
+   *    a seek moved it), move the deadline. Players see the corrected timer at once, and
+   *    the round can never close while the music says there is time left.
+   *  - The deadline has passed: close the round.
+   */
+  function syncOpenRound(roomId, playing, t) {
+    const open = q.openRound.get(roomId)
+    if (!open) return
+
+    const sameSong = !!playing && playing.trackId === open.track_id
+    const progress = playing?.progressMs ?? 0
+    // Voting time left according to the music position (null when our song is not playing).
+    const leftByMusic = sameSong ? open.duration_ms - progress - VOTING_END_BUFFER_MS : null
+    const stopped = !playing || (sameSong && !playing.isPlaying)
+    const songEndsAt = sameSong ? t - progress + open.duration_ms : open.song_ends_at
+    const frozen = open.paused_remaining_ms != null
+    let deadline = open.deadline_at
+
+    if (frozen) {
+      if (stopped) return // still paused: nothing moves
+      // resumed: count the time that is left from now
+      deadline = t + Math.max(0, leftByMusic ?? open.paused_remaining_ms)
+      q.moveDeadline.run(deadline, songEndsAt, open.id)
+      scheduleCloser(open.id, roomId, deadline)
+      hub.publish(roomId)
+    } else if (stopped) {
+      const left = leftByMusic ?? deadline - t
+      if (left > 0) {
+        q.freezeRound.run(left, open.id)
+        clearTimeout(closers.get(open.id))
+        closers.delete(open.id)
+        hub.publish(roomId)
+        return
+      }
+      // paused inside the last 10 s of the song: the voting time is over anyway
+      closeRound(open.id)
+      return
+    }
+
+    // Running music: does the deadline still match the music position?
+    if (leftByMusic != null && playing.isPlaying) {
+      // A round that was picked up late got a minimum voting time: the music position must not take that away.
+      const byMusic = Math.max(t + leftByMusic, open.started_at + MIN_VOTING_MS)
+      if (Math.abs(byMusic - deadline) > DRIFT_TOLERANCE_MS) {
+        deadline = byMusic
+        q.moveDeadline.run(deadline, songEndsAt, open.id)
+        scheduleCloser(open.id, roomId, deadline)
+        hub.publish(roomId)
+      }
+    }
+
+    if (t >= deadline) closeRound(open.id)
+  }
+
+  /** Spotify could not be asked: a round that is clearly overdue is closed anyway, so nobody waits forever. */
+  function closeOverdueUnchecked(roomId) {
+    const open = q.openRound.get(roomId)
+    if (open && open.paused_remaining_ms == null && now() >= open.deadline_at + OVERDUE_GRACE_MS) closeRound(open.id)
+  }
+
   /** Finished = every song had its round, the last round is closed, and that song has ended. */
-  function maybeFinish(room, t) {
+  function maybeFinish(room, playing, t) {
     const last = q.lastRound.get(room.id)
     if (!last || !last.closed) return
     if (q.roundCount.get(room.id).n < q.songCount.get(room.id).n) return
     if (t < last.song_ends_at) return
+    // Paused somewhere in the middle of the last song: it has not "ended", whatever the clock says.
+    const stalled = !!playing && playing.trackId === last.track_id && !playing.isPlaying
+      && (playing.progressMs ?? 0) < last.duration_ms - 2000
+    if (stalled) return
     finish(room.id)
   }
 
@@ -258,7 +366,7 @@ export function createEngine({
   /** After a server restart: pick up the games that were being played. */
   function resumeAll() {
     for (const { id } of q.playingRooms.all()) startPolling(id)
-    for (const r of q.openRounds.all()) scheduleCloser(r.id, r.deadline_at)
+    for (const r of q.openRounds.all()) if (r.paused_remaining_ms == null) scheduleCloser(r.id, r.room_id, r.deadline_at)
   }
 
   function stopAll() {

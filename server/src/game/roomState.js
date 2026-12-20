@@ -54,7 +54,7 @@ export function buildRoomState(db, config, roomId, isOnline = () => false, viewe
 }
 
 const ROUND_WITH_SONG = `
-  SELECT r.id, r.number, r.started_at, r.deadline_at, r.song_ends_at, r.outcome,
+  SELECT r.id, r.number, r.started_at, r.deadline_at, r.song_ends_at, r.outcome, r.paused_remaining_ms,
          s.player_id AS author_id, s.spotify_track_id AS track_id, s.title, s.artist, s.album_art, s.duration_ms
   FROM rounds r JOIN songs s ON s.id = r.song_id
   WHERE r.room_id = ? AND r.closed = ?
@@ -90,6 +90,7 @@ function buildGame(db, room, now) {
     phase,
     serverNow: now, // clients use it to correct for a wrong clock on the phone
     paused: room.playback_paused === 1,
+    foreignSong: room.playback_foreign === 1, // Spotify plays something that is not from the playlist (informative)
     totalRounds,
     standing,
     round: null,
@@ -103,6 +104,8 @@ function buildGame(db, room, now) {
       number: open.number,
       startedAt: open.started_at,
       deadlineAt: open.deadline_at,
+      // Not null while the music is paused: the voting time that is left, frozen. Clients show it instead of counting down.
+      frozenMs: open.paused_remaining_ms,
       songEndsAt: open.song_ends_at,
       voted, // who has voted (not for whom)
       // Only what the Host allowed to show. null = hidden.

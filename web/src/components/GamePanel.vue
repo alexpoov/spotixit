@@ -47,8 +47,12 @@ const running = computed(() => ['waiting', 'voting', 'reveal'].includes(game.val
 <template>
   <section v-if="game">
     <p v-if="running && game.paused" class="banner">
-      The music is paused.
+      The music is paused{{ game.phase === 'voting' ? ', so the voting timer waits too' : '' }}.
       {{ session.isHost ? 'Press play in Spotify to go on.' : 'Waiting for the host.' }}
+    </p>
+    <!-- Purely informative: nothing is wrong with the game, it just does not see a song of the playlist. -->
+    <p v-else-if="running && game.foreignSong" class="banner">
+      Spotify is playing something that is not from this playlist. The game goes on when a song of the playlist plays again.
     </p>
 
     <SetupPanel v-if="game.phase === 'setup'" />
