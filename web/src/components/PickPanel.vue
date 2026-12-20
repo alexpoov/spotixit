@@ -185,6 +185,10 @@ const unlock = () => attempt(() => api('POST', '/songs/unlock'))
 </template>
 
 <style scoped>
+/* Air between the yellow banner and the "Change my picks" button below it. */
+.banner {
+  margin-bottom: 1rem;
+}
 input[type='search'] {
   width: 100%;
   font: inherit;
