@@ -1,6 +1,7 @@
 <!--
   PlayerList.vue - who is in the room. Shows an online dot, optionally a
-  "locked" tick, and (for the Host) a Remove button next to the others.
+  "locked" tick, and (for the Host) a Remove button next to the others,
+  and optionally a pencil on your own row (the parent opens the editor).
 -->
 <script setup>
 import Avatar from './Avatar.vue'
@@ -10,10 +11,11 @@ defineProps({
   meId: { type: Number, required: true },
   showLocked: { type: Boolean, default: false },
   canRemove: { type: Boolean, default: false },
+  canEdit: { type: Boolean, default: false }, // show a pencil on your own row
 })
 
 // `emit` sends an event up to the parent, which decides what to do.
-const emit = defineEmits(['remove'])
+const emit = defineEmits(['remove', 'edit'])
 </script>
 
 <template>
@@ -27,6 +29,13 @@ const emit = defineEmits(['remove'])
         <small v-if="showLocked && p.locked" class="locked">&#10003; locked</small>
       </span>
       <button v-if="canRemove && !p.isHost && p.id !== meId" class="remove" @click="emit('remove', p)">Remove</button>
+      <button
+        v-if="canEdit && p.id === meId"
+        class="edit"
+        aria-label="Edit my name and icon"
+        title="Edit my name and icon"
+        @click="emit('edit')"
+      >&#9998;</button>
       <span class="dot" :class="{ on: p.online }" :title="p.online ? 'online' : 'offline'"></span>
     </li>
   </ul>
@@ -57,6 +66,14 @@ const emit = defineEmits(['remove'])
 .remove {
   padding: 0.25rem 0.7rem;
   font-size: 0.8rem;
+}
+.edit {
+  padding: 0.2rem 0.5rem;
+  font-size: 1rem;
+  line-height: 1;
+  background: none;
+  border: 1px solid #444;
+  color: inherit;
 }
 .dot {
   width: 10px;

@@ -1,6 +1,7 @@
 <!--
-  LobbyPanel.vue - the waiting room: your own name and icon (editable until the Host starts),
-  who has joined, an "Invite friends" box (code, QR, link) and the Start button for the Host.
+  LobbyPanel.vue - the waiting room: who has joined (a pencil on your own row opens a sheet to
+  change your name and icon until the Host starts), "Invite more friends" (code, QR, link)
+  and the Start button for the Host.
 -->
 <script setup>
 import { ref, watch, computed, onBeforeUnmount } from 'vue'
@@ -22,7 +23,7 @@ watch(joinLink, async (link) => {
   qr.value = await QRCode.toDataURL(link, { margin: 1, width: 240 })
 }, { immediate: true })
 
-const inviteOpen = ref(session.room.players.length <= 1) // open while nobody has joined yet
+const editing = ref(false) // is the name/icon sheet open?
 
 const enough = computed(() => session.room.players.length >= session.room.minPlayers)
 
@@ -63,30 +64,28 @@ async function start() {
 
 <template>
   <section>
-    <!-- On top: the first thing everybody does after joining is to check their own name and icon. -->
-    <ProfileEditor />
-
     <h2>Players ({{ session.room.players.length }})</h2>
     <PlayerList
       :players="session.room.players"
       :me-id="session.me.id"
       :can-remove="session.isHost"
+      can-edit
       @remove="remove"
+      @edit="editing = true"
     />
 
-    <!-- "Invite friends": the code, the QR and the link, tucked away until somebody needs them.
-         <details> is a toggle built into HTML. It starts open only for a Host who is still alone
-         (the first thing to do is to share the code); `inviteOpen` remembers what the user did,
-         so a new player joining never snaps the box shut while somebody is scanning it. -->
-    <details class="invite" :open="inviteOpen" @toggle="inviteOpen = $event.target.open">
-      <summary>Invite friends</summary>
+    <p v-if="!session.isHost" class="muted">Waiting for the host to start...</p>
+
+    <!-- Always visible: somebody may need the code or the QR at any moment. -->
+    <div class="invite">
+      <h2>Invite more friends</h2>
       <p class="muted">Join with this code:</p>
       <p class="code">{{ session.room.code }}</p>
       <img v-if="qr" :src="qr" alt="QR code to join" class="qr" />
       <!-- The link looks like muted text but is a button: one tap copies it. -->
       <button ref="linkEl" type="button" class="copy-link muted small" @click="copyLink">{{ joinLink }}</button>
       <p class="muted small hint">{{ copied ? 'Copied \u2713' : 'Tap the link to copy it' }}</p>
-    </details>
+    </div>
 
     <div v-if="session.isHost">
       <p v-if="!enough" class="muted">
@@ -94,7 +93,18 @@ async function start() {
       </p>
       <button class="primary" :disabled="!enough" @click="start">Start the game</button>
     </div>
-    <p v-else class="muted">Waiting for the host to start...</p>
+
+    <!-- The editor sheet. v-if builds it only while open, so it starts from the current name each time.
+         Teleport moves it to <body>, so no parent's layout can clip the fixed overlay.
+         A tap on the dark backdrop (.self) or on Done closes it; edits are already saved by then. -->
+    <Teleport to="body">
+      <div v-if="editing" class="backdrop" @click.self="editing = false">
+        <div class="sheet" role="dialog" aria-modal="true">
+          <ProfileEditor />
+          <button class="primary done" @click="editing = false">Done</button>
+        </div>
+      </div>
+    </Teleport>
 
     <p v-if="error" class="error">{{ error }}</p>
   </section>
@@ -134,5 +144,32 @@ async function start() {
 }
 .hint {
   margin: 0.2rem 0 0.5rem;
+}
+.invite {
+  margin: 1rem 0 1.5rem;
+}
+/* The bottom sheet: dims the page and holds the editor at the bottom edge. */
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.6);
+}
+.sheet {
+  width: 100%;
+  max-width: 32rem;
+  max-height: 90vh;
+  overflow-y: auto;
+  box-sizing: border-box;
+  padding: 1rem 1.25rem 1.5rem;
+  border-radius: 16px 16px 0 0;
+  background: #181818;
+}
+.done {
+  width: 100%;
+  margin-top: 0.5rem;
 }
 </style>
