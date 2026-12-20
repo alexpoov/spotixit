@@ -81,7 +81,9 @@ export const useSessionStore = defineStore('session', () => {
 
   async function createRoom(form) {
     const data = await api('POST', '/rooms', form)
-    enter(data, form.nickname, form.avatar, true)
+    // The server chose the Host's name and icon (the Spotify name, a random icon): use its version.
+    const mine = data.state.players.find((p) => p.id === data.playerId)
+    enter(data, mine.nickname, mine.avatar, true)
   }
 
   async function joinRoom(form) {
@@ -89,6 +91,15 @@ export const useSessionStore = defineStore('session', () => {
     // The server may have trimmed the nickname or picked an avatar: use its version.
     const mine = data.state.players.find((p) => p.id === data.playerId)
     enter(data, mine.nickname, mine.avatar, false)
+  }
+
+  // Changes my own nickname and / or avatar (lobby only). The server answers with the cleaned
+  // values (trimmed name), which replace what we know about ourselves. Everybody else gets the
+  // change through the live stream.
+  async function updateProfile(patch) {
+    const data = await api('PATCH', '/rooms/me', patch)
+    me.value = data.me
+    return data.me
   }
 
   async function startGame() {
@@ -118,7 +129,7 @@ export const useSessionStore = defineStore('session', () => {
 
   return {
     me, room, connection, ready, notice, inRoom, isHost,
-    serverNow, init, createRoom, joinRoom, startGame, removePlayer, createPlaylist,
+    serverNow, init, createRoom, joinRoom, updateProfile, startGame, removePlayer, createPlaylist,
     loadDevices, startMusic, skipSong, endGame, vote, leave,
   }
 })

@@ -62,6 +62,23 @@ test('creating a room needs the host login and valid settings', async () => {
   } finally { t.close() }
 })
 
+test('the Host does not have to choose a name or icon: the Spotify name and a random icon are used', async () => {
+  const t = await start()
+  try {
+    const bare = await t.call('POST', '/api/rooms', { cookie: t.hostCookie, body: { songsPerPlayer: 3, playlistName: 'Mix' } })
+    assert.equal(bare.status, 201)
+    const me = bare.body.state.players[0]
+    assert.equal(me.nickname, 'Host One') // the display name of the Spotify account
+    const avatars = (await t.call('GET', '/api/avatars')).body.avatars
+    assert.ok(avatars.includes(me.avatar))
+
+    // a very long Spotify name is cut to the allowed length
+    t.db.prepare('UPDATE spotify_accounts SET display_name = ?').run('x'.repeat(40))
+    const long = await t.call('POST', '/api/rooms', { cookie: t.hostCookie, body: { songsPerPlayer: 3, playlistName: 'Mix' } })
+    assert.equal([...long.body.state.players[0].nickname].length, 24)
+  } finally { t.close() }
+})
+
 test('players join with the code; bad codes, duplicate nicknames and started games are refused', async () => {
   const t = await start()
   try {
@@ -215,5 +232,63 @@ test('/api/auth/me returns the logged-in host (regression: req.host is read-only
     const me = await t.call('GET', '/api/auth/me', { cookie: t.hostCookie })
     assert.equal(me.status, 200)
     assert.equal(me.body.displayName, 'Host One')
+  } finally { t.close() }
+})
+
+test('a player can change their own nickname and icon in the lobby, and everybody sees it; after Start it is locked', async () => {
+  const t = await start()
+  try {
+    const host = (await t.createRoom()).body
+    const code = host.state.code
+    const ann = (await t.call('POST', '/api/rooms/join', { body: { code, nickname: 'Ann' } })).body
+    const bob = (await t.call('POST', '/api/rooms/join', { body: { code, nickname: 'Bob' } })).body
+    const avatars = (await t.call('GET', '/api/avatars')).body.avatars
+
+    // each change is accepted on its own: only the nickname, only the icon, or both
+    const renamed = await t.call('PATCH', '/api/rooms/me', { token: ann.token, body: { nickname: '  Anna   K ' } })
+    assert.equal(renamed.status, 200)
+    assert.equal(renamed.body.me.nickname, 'Anna K') // trimmed, spaces squeezed
+    assert.equal(renamed.body.me.avatar, ann.state.players.find((p) => p.id === ann.playerId).avatar) // untouched
+    const newIcon = avatars.find((a) => a !== renamed.body.me.avatar)
+    assert.equal((await t.call('PATCH', '/api/rooms/me', { token: ann.token, body: { avatar: newIcon } })).status, 200)
+
+    // everybody sees it in the player list
+    const seenByBob = (await t.call('GET', '/api/rooms/me', { token: bob.token })).body.state.players.find((p) => p.id === ann.playerId)
+    assert.deepEqual([seenByBob.nickname, seenByBob.avatar], ['Anna K', newIcon])
+
+    // the same name with other letters is fine for yourself, a taken one (any case) is not
+    assert.equal((await t.call('PATCH', '/api/rooms/me', { token: ann.token, body: { nickname: 'anna k' } })).status, 200)
+    assert.equal((await t.call('PATCH', '/api/rooms/me', { token: ann.token, body: { nickname: 'BOB' } })).status, 409)
+    // invalid input
+    assert.equal((await t.call('PATCH', '/api/rooms/me', { token: ann.token, body: { nickname: '   ' } })).status, 400)
+    assert.equal((await t.call('PATCH', '/api/rooms/me', { token: ann.token, body: { nickname: 'x'.repeat(25) } })).status, 400)
+    assert.equal((await t.call('PATCH', '/api/rooms/me', { token: ann.token, body: { avatar: 'nope' } })).status, 400)
+    assert.equal((await t.call('PATCH', '/api/rooms/me', { token: ann.token, body: { avatar: '' } })).status, 400)
+    assert.equal((await t.call('PATCH', '/api/rooms/me')).status, 401) // needs a login
+    // a player cannot change somebody else: the route only knows "me"
+    assert.equal(t.db.prepare("SELECT nickname FROM players WHERE id = ?").get(bob.playerId).nickname, 'Bob')
+
+    // the Host is a player too
+    assert.equal((await t.call('PATCH', '/api/rooms/me', { token: host.token, body: { nickname: 'DJ Host' } })).status, 200)
+
+    // Start is the point of no return
+    assert.equal((await t.call('POST', '/api/rooms/start', { token: host.token })).status, 200)
+    const late = await t.call('PATCH', '/api/rooms/me', { token: ann.token, body: { nickname: 'Too late' } })
+    assert.equal(late.status, 409)
+    assert.match(late.body.error, /locked/)
+    assert.equal(t.db.prepare('SELECT nickname FROM players WHERE id = ?').get(ann.playerId).nickname, 'anna k')
+  } finally { t.close() }
+})
+
+test('profile edits are rate limited per player, not per address', async () => {
+  const t = await start()
+  try {
+    const host = (await t.createRoom()).body
+    const ann = (await t.call('POST', '/api/rooms/join', { body: { code: host.state.code, nickname: 'Ann' } })).body
+    let last
+    for (let i = 0; i < 61; i++) last = await t.call('PATCH', '/api/rooms/me', { token: ann.token, body: { nickname: `Ann${i % 5}` } })
+    assert.equal(last.status, 429)
+    // the Host shares the address with Ann, but has an allowance of his own
+    assert.equal((await t.call('PATCH', '/api/rooms/me', { token: host.token, body: { nickname: 'Hostess' } })).status, 200)
   } finally { t.close() }
 })

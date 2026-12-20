@@ -47,6 +47,9 @@ const emit = defineEmits(['remove'])
 .name {
   flex: 1;
 }
+.name small + small {
+  margin-left: 0.3rem;
+}
 .locked {
   color: var(--green);
   margin-left: 0.4rem;

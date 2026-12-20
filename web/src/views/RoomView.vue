@@ -43,6 +43,14 @@ async function leave() {
 
     <GamePanel v-else />
 
-    <button class="link" @click="leave">{{ session.room.status === 'finished' ? 'Back to the start page' : session.isHost ? 'Close the game' : 'Leave the game' }}</button>
+    <button class="link leave" @click="leave">{{ session.room.status === 'finished' ? 'Back to the start page' : session.isHost ? 'Close the game' : 'Leave the game' }}</button>
   </main>
 </template>
+
+<style scoped>
+/* A "link" button keeps the padding of every button; on this page it should line up with the text above it. */
+.leave {
+  padding-left: 0;
+  padding-right: 0;
+}
+</style>

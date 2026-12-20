@@ -1,6 +1,7 @@
 <!--
   NewGameView.vue - the Host creates a game: how many songs each player adds,
-  what is shown during the game, and the Host's own nickname and avatar.
+  what is shown during the game, and the playlist (name and cover). The Host's own
+  nickname and avatar are chosen in the lobby, like everybody else's.
 -->
 <script setup>
 import { ref, shallowRef, watch, onMounted, onBeforeUnmount } from 'vue'
@@ -8,13 +9,10 @@ import { useRouter } from 'vue-router'
 import { api, apiUrl, apiSendImage } from '../lib/api.js'
 import { loadPhoto, photoToJpeg } from '../lib/photo.js'
 import { useSessionStore } from '../stores/session.js'
-import AvatarPicker from '../components/AvatarPicker.vue'
 
 const session = useSessionStore()
 const router = useRouter()
 
-const nickname = ref('')
-const avatar = ref('')
 const songsPerPlayer = ref(5)
 const showTitle = ref(true)
 const showArtist = ref(true)
@@ -142,8 +140,8 @@ const thumbSrc = (file) => apiUrl(`/playlist/covers/files/${encodeURIComponent(f
 
 onMounted(async () => {
   try {
-    // Must be logged in with Spotify; prefill the nickname with the Spotify name.
-    nickname.value = (await api('GET', '/auth/me')).displayName
+    // Must be logged in with Spotify, otherwise back to the home page.
+    await api('GET', '/auth/me')
   } catch {
     router.replace('/')
     return
@@ -162,8 +160,6 @@ async function submit() {
   busy.value = true
   try {
     await session.createRoom({
-      nickname: nickname.value,
-      avatar: avatar.value,
       songsPerPlayer: songsPerPlayer.value,
       showTitle: showTitle.value,
       showArtist: showArtist.value,
@@ -256,12 +252,6 @@ async function submit() {
           together with the rest of the game data, about 24 hours after the game.
         </p>
       </fieldset>
-
-      <label>
-        Your nickname
-        <input v-model="nickname" maxlength="24" required />
-      </label>
-      <AvatarPicker v-model="avatar" />
 
       <p v-if="error" class="error">{{ error }}</p>
       <button class="primary" :disabled="busy">Create game</button>

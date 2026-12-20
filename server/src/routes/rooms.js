@@ -36,13 +36,27 @@ function cleanNickname(input) {
   return nickname
 }
 
+/**
+ * The Host no longer picks a name while setting up the room: the Spotify display name is
+ * used (cut to the allowed length), and it can be changed in the lobby like everybody else's.
+ */
+function defaultNickname(displayName) {
+  const name = String(displayName ?? '').trim().replace(/\s+/g, ' ')
+  return [...name].slice(0, MAX_NICKNAME_LENGTH).join('') || 'Host'
+}
+
 function cleanInt(value, min, max, name) {
   const n = Number(value)
   if (!Number.isInteger(n) || n < min || n > max) throw new HttpError(400, `${name} must be a whole number from ${min} to ${max}`)
   return n
 }
 
-export function createRoomsRouter({ db, config, hub, now = () => Date.now(), joinLimiter = createRateLimiter({ windowMs: 60_000, max: 40 }) }) {
+export function createRoomsRouter({
+  db, config, hub, now = () => Date.now(),
+  joinLimiter = createRateLimiter({ windowMs: 60_000, max: 40 }),
+  // Profile edits are counted per player (at a party everybody shares one IP address).
+  profileLimiter = createRateLimiter({ windowMs: 60_000, max: 60, keyOf: (req) => `player:${req.player.id}` }),
+}) {
   const router = Router()
   const hostAuth = createHostAuth(db)
   const playerAuth = createPlayerAuth(db)
@@ -61,6 +75,7 @@ export function createRoomsRouter({ db, config, hub, now = () => Date.now(), joi
       VALUES (?, ?, ?, ?, ?, ?)`),
     countPlayers: db.prepare('SELECT COUNT(*) AS n FROM players WHERE room_id = ?'),
     deletePlayer: db.prepare('DELETE FROM players WHERE id = ?'),
+    updateProfile: db.prepare('UPDATE players SET nickname = ?, avatar = ? WHERE id = ?'),
     deleteRoom: db.prepare('DELETE FROM rooms WHERE id = ?'),
     setStatus: db.prepare('UPDATE rooms SET status = ? WHERE id = ?'),
   }
@@ -92,7 +107,9 @@ export function createRoomsRouter({ db, config, hub, now = () => Date.now(), joi
   router.post('/', hostAuth, (req, res) => {
     const b = req.body ?? {}
     const songs = cleanInt(b.songsPerPlayer, 1, 20, 'songsPerPlayer')
-    const nickname = cleanNickname(b.nickname)
+    // Name and icon are optional here: the Spotify name and a random icon are the defaults.
+    // (A name that is sent but blank, e.g. "   ", is still an error.)
+    const nickname = b.nickname === undefined || b.nickname === '' ? defaultNickname(req.hostAccount.displayName) : cleanNickname(b.nickname)
     const avatar = cleanAvatar(b.avatar)
 
     // Playlist title: required (the dice on the form is only a helper). Cover: a template name, or none.
@@ -141,6 +158,33 @@ export function createRoomsRouter({ db, config, hub, now = () => Date.now(), joi
   // ---- the routes below need a player token ----
   router.get('/me', playerAuth, (req, res) => {
     res.json({ me: { id: req.player.id, nickname: req.player.nickname, avatar: req.player.avatar, isHost: req.player.isHost }, state: stateOf(req.room.id, req.player.id) })
+  })
+
+  // A player changes THEIR OWN nickname and / or avatar while the room is still in the lobby.
+  // There is no "save" step in the app: every change is sent at once, so this has to be cheap
+  // and safe to call often. Once the Host presses Start the status is no longer 'lobby' and the
+  // answer is 409: that is the moment names and icons are locked (the same idea as voting,
+  // where the deadline is checked when the vote arrives, not when the screen was drawn).
+  // The status is read from the database on every request, and the server handles one request
+  // at a time, so "Start" and an edit can never be half applied.
+  router.patch('/me', playerAuth, profileLimiter, (req, res) => {
+    if (req.room.status !== 'lobby') throw new HttpError(409, 'names and icons are locked: the game has started')
+    const b = req.body ?? {}
+    const nickname = b.nickname === undefined ? req.player.nickname : cleanNickname(b.nickname)
+    let avatar = req.player.avatar
+    if (b.avatar !== undefined) {
+      if (!b.avatar) throw new HttpError(400, 'unknown avatar') // "" means "random" when joining; changing needs a real choice
+      avatar = cleanAvatar(b.avatar)
+    }
+    try {
+      q.updateProfile.run(nickname, avatar, req.player.id)
+    } catch (err) {
+      // The UNIQUE (room_id, nickname) rule (not case sensitive) caught a clash with another player.
+      if (String(err.code).startsWith('SQLITE_CONSTRAINT')) throw new HttpError(409, 'this nickname is already taken in the room')
+      throw err
+    }
+    hub.publish(req.room.id) // everybody's player list updates at once
+    res.json({ me: { id: req.player.id, nickname, avatar, isHost: req.player.isHost } })
   })
 
   router.get('/events', playerAuth, (req, res) => {
