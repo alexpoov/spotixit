@@ -11,11 +11,12 @@ const session = useSessionStore()
 // `ref` makes a reactive variable: when `x.value` changes, the template below
 // re-renders by itself (no manual DOM updates, unlike plain JS).
 const hostName = ref(null) // display name of the logged-in Host, or null
-const loginStatus = ref(new URLSearchParams(location.search).get('login')) // ok / denied / not_premium / error
+const loginStatus = ref(new URLSearchParams(location.search).get('login')) // ok / denied / not_premium / not_registered / error
 
 const messages = {
   denied: 'Login was cancelled.',
   not_premium: 'The Host needs Spotify Premium.',
+  not_registered: 'Please write to @alexpoov to get access to host.',
   error: 'Login failed, please try again.',
 }
 

@@ -29,7 +29,13 @@ export const SCOPES = [
   'user-read-currently-playing',
 ]
 
-export class SpotifyAuthError extends Error {}
+// `status` (optional) is the HTTP status Spotify answered with, so callers can tell cases apart.
+export class SpotifyAuthError extends Error {
+  constructor(message, status) {
+    super(message)
+    this.status = status
+  }
+}
 
 /** The URL of Spotify's login page that we redirect the browser to. */
 export function buildAuthorizeUrl(config, state) {
@@ -57,7 +63,8 @@ async function requestTokens(config, body, fetchFn) {
   const data = await res.json().catch(() => ({}))
   if (!res.ok) {
     // `error` is a short code like "invalid_grant"; it contains no secrets.
-    throw new SpotifyAuthError(`Spotify token request failed: ${res.status} ${data.error ?? ''}`.trim())
+    // `error` is a short code like "invalid_grant"; it contains no secrets.
+    throw new SpotifyAuthError(`Spotify token request failed: ${res.status} ${data.error ?? ''}`.trim(), res.status)
   }
   return data
 }
@@ -79,7 +86,8 @@ export function refreshAccessToken(config, refreshToken, fetchFn = fetch) {
 /** Who is this? Returns { id, display_name, product, ... } */
 export async function fetchProfile(accessToken, fetchFn = fetch) {
   const res = await fetchFn(`${API}/me`, { headers: { Authorization: `Bearer ${accessToken}` } })
-  if (!res.ok) throw new SpotifyAuthError(`Spotify /me failed: ${res.status}`)
+  // 403 here = the account is not on the app's allow-list (development mode: "User management").
+  if (!res.ok) throw new SpotifyAuthError(`Spotify /me failed: ${res.status}`, res.status)
   return res.json()
 }
 

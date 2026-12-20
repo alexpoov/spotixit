@@ -87,7 +87,8 @@ export function createAuthRouter({ db, config, fetchFn = fetch }) {
       backToFrontend(res, 'ok')
     } catch (err) {
       console.error('spotify login failed:', err.message) // message only: never log tokens
-      backToFrontend(res, 'error')
+      // A 403 from Spotify's /me means: this account is not in the app's "User management" list.
+      backToFrontend(res, err.status === 403 ? 'not_registered' : 'error')
     }
   })
 
