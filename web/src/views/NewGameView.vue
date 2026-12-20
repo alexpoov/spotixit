@@ -13,7 +13,7 @@ import { useSessionStore } from '../stores/session.js'
 const session = useSessionStore()
 const router = useRouter()
 
-const songsPerPlayer = ref(5)
+const songsPerPlayer = ref('') // empty on purpose: the Host must choose (the field is `required`)
 const showTitle = ref(true)
 const showArtist = ref(true)
 const showCover = ref(true)
@@ -186,7 +186,7 @@ async function submit() {
     <form @submit.prevent="submit">
       <label>
         Songs per player
-        <input v-model.number="songsPerPlayer" type="number" min="1" max="20" required />
+        <input v-model.number="songsPerPlayer" type="number" min="1" max="20" inputmode="numeric" placeholder="Number of songs per player (only integer)" required />
       </label>
 
       <fieldset>
